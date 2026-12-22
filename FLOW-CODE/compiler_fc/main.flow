@@ -166,7 +166,71 @@ use result
     name == "fmt"
         yes ->
             true -> back
+    name == "packed"
+        yes ->
+            true -> back
     false -> back
+
+// Wave 27 (Phase 7D.1): fixed-width byte size for hosted @packed struct fields
+@packed_type_width t:string
+    t -> text.trim -> tt
+    tt == "u8"
+        yes ->
+            1 -> back
+    tt == "i8"
+        yes ->
+            1 -> back
+    tt == "bool"
+        yes ->
+            1 -> back
+    tt == "u16"
+        yes ->
+            2 -> back
+    tt == "i16"
+        yes ->
+            2 -> back
+    tt == "u32"
+        yes ->
+            4 -> back
+    tt == "i32"
+        yes ->
+            4 -> back
+    tt == "u64"
+        yes ->
+            8 -> back
+    tt == "i64"
+        yes ->
+            8 -> back
+    tt == "usize"
+        yes ->
+            8 -> back
+    tt == "int"
+        yes ->
+            8 -> back
+    tt -> text.contains "[" -> pw_is_arr
+    pw_is_arr
+        yes ->
+            tt -> text.ends_with "]" -> pw_has_rb
+            pw_has_rb == false
+                yes ->
+                    0 -> back
+            tt -> text.split "[" -> pw_ap
+            pw_ap -> collections.at 0 | "" -> text.trim -> pw_et
+            pw_ap -> collections.at 1 | "" -> text.replace "]" "" -> text.trim -> pw_cs
+            pw_cs -> convert.to_int -> result.is_ok -> pw_ok
+            pw_ok == false
+                yes ->
+                    0 -> back
+            pw_cs -> convert.to_int | 0 -> pw_n
+            pw_n <= 0
+                yes ->
+                    0 -> back
+            pw_et -> packed_type_width -> pw_esz
+            pw_esz <= 0
+                yes ->
+                    0 -> back
+            pw_esz * pw_n -> back
+    0 -> back
 
 @count_indent raw_line:string line_no:int
     raw_line -> text.bytes -> raw
@@ -3230,6 +3294,13 @@ use result
     false -> set p1_shield
     empty_int_map -> set fn_ct_map
     false -> set p1_ct
+    false -> set p1_packed
+    false -> set cur_pk_on
+    0 -> set cur_pk_off
+    empty_int_map -> set struct_packed_map
+    empty_int_map -> set struct_packed_size_map
+    empty_int_map -> set struct_packed_off_map
+    empty_int_map -> set struct_packed_fwidth_map
     0 -> set p1_line
     lines -> loop raw_line
         p1_line + 1 -> p1_line
@@ -3255,12 +3326,21 @@ use result
             yes ->
                 true -> p1_ct
                 next
+        line == "@packed"
+            yes ->
+                true -> p1_packed
+                next
         line -> text.starts_with "#" -> is_st_decl
         is_st_decl
             yes ->
                 cur_decl_kind == 1
                     yes ->
                         struct_f_count -> collections.add cur_sf_cnt -> struct_f_count
+                        cur_pk_on
+                            yes ->
+                                struct_packed_size_map -> collections.put cur_decl_name cur_pk_off -> struct_packed_size_map
+                                false -> cur_pk_on
+                                0 -> cur_pk_off
                 cur_decl_kind == 2
                     yes ->
                         enum_v_count -> collections.add cur_ev_cnt -> enum_v_count
@@ -3278,9 +3358,17 @@ use result
                 cur_decl_kind == 1
                     yes ->
                         struct_f_count -> collections.add cur_sf_cnt -> struct_f_count
+                        cur_pk_on
+                            yes ->
+                                struct_packed_size_map -> collections.put cur_decl_name cur_pk_off -> struct_packed_size_map
+                                false -> cur_pk_on
+                                0 -> cur_pk_off
                 cur_decl_kind == 2
                     yes ->
                         enum_v_count -> collections.add cur_ev_cnt -> enum_v_count
+                p1_packed
+                    yes ->
+                        p1_line -> line_err "@packed may only precede a #Struct declaration"
                 0 -> cur_decl_kind
                 "" -> cur_decl_name
                 0 - 1 -> cur_sid
@@ -3333,7 +3421,16 @@ use result
                                 sid -> cur_sid
                                 0 -> cur_sf_cnt
                                 1 -> cur_decl_kind
+                                p1_packed
+                                    yes ->
+                                        struct_packed_map -> collections.put cur_decl_name 1 -> struct_packed_map
+                                        true -> cur_pk_on
+                                        0 -> cur_pk_off
+                                        false -> p1_packed
                             no ->
+                                p1_packed
+                                    yes ->
+                                        p1_line -> line_err "@packed may only precede a #Struct declaration"
                                 enum_names -> collections.count -> eid
                                 enum_names -> collections.add cur_decl_name -> enum_names
                                 enum_ids -> collections.put cur_decl_name eid -> enum_ids
@@ -3349,6 +3446,21 @@ use result
                         fld_n -> text.is_empty -> fld_e
                         fld_e == false
                             yes ->
+                                cur_pk_on
+                                    yes ->
+                                        fparts -> collections.count -> pk_fcnt
+                                        pk_fcnt < 2
+                                            yes ->
+                                                p1_line -> line_err2 "missing field type in @packed struct: " cur_decl_name
+                                        fparts -> collections.at 1 | "" -> text.trim -> pk_ft
+                                        pk_ft -> packed_type_width -> pk_fw
+                                        pk_fw <= 0
+                                            yes ->
+                                                p1_line -> line_err2 "unsupported @packed field type: " pk_ft
+                                        cur_decl_name -> text.append ":" -> text.append fld_n -> pk_fkey
+                                        struct_packed_off_map -> collections.put pk_fkey cur_pk_off -> struct_packed_off_map
+                                        struct_packed_fwidth_map -> collections.put pk_fkey pk_fw -> struct_packed_fwidth_map
+                                        cur_pk_off + pk_fw -> cur_pk_off
                                 cur_sid -> convert.to_str -> sid_s
                                 sid_s -> text.append ":" -> text.append fld_n -> fkey
                                 struct_field_map -> collections.put fkey cur_sf_cnt -> struct_field_map
@@ -3388,6 +3500,11 @@ use result
         cur_decl_kind == 1
             yes ->
                 struct_f_count -> collections.add cur_sf_cnt -> struct_f_count
+                cur_pk_on
+                    yes ->
+                        struct_packed_size_map -> collections.put cur_decl_name cur_pk_off -> struct_packed_size_map
+                        false -> cur_pk_on
+                        0 -> cur_pk_off
         cur_decl_kind == 2
             yes ->
                 enum_v_count -> collections.add cur_ev_cnt -> enum_v_count
@@ -3400,6 +3517,11 @@ use result
     cur_decl_kind == 1
         yes ->
             struct_f_count -> collections.add cur_sf_cnt -> struct_f_count
+            cur_pk_on
+                yes ->
+                    struct_packed_size_map -> collections.put cur_decl_name cur_pk_off -> struct_packed_size_map
+                    false -> cur_pk_on
+                    0 -> cur_pk_off
     cur_decl_kind == 2
         yes ->
             enum_v_count -> collections.add cur_ev_cnt -> enum_v_count
@@ -3514,7 +3636,7 @@ use result
                     no ->
                         false -> in_struct
 
-        // Standalone @turbo / @shield / @const_time annotations apply to the next function header (handled in Pass 1)
+        // Standalone @turbo / @shield / @const_time / @packed annotations (handled in Pass 1)
         line == "@turbo"
             yes ->
                 next
@@ -3522,6 +3644,9 @@ use result
             yes ->
                 next
         line == "@const_time"
+            yes ->
+                next
+        line == "@packed"
             yes ->
                 next
 
@@ -7302,6 +7427,148 @@ use result
                                                                                                         md_ok == false
                                                                                                             yes ->
                                                                                                                 line_no -> line_err2 "unknown mem function: " s0_mem_n
+                                                                                                s0_mod_n == "packed"
+                                                                                                    yes ->
+                                                                                                        true -> s0_mem_done
+                                                                                                        0 -> s0_sargc
+                                                                                                        false -> set pk_ok
+                                                                                                        0 -> set pk_val
+                                                                                                        1 -> set pk_bty
+                                                                                                        s0_mem_n == "size_of"
+                                                                                                            yes ->
+                                                                                                                s0_scnt != 2
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err "packed.size_of expects 1 argument (StructName)"
+                                                                                                                s0_stoks -> collections.at 1 | "" -> pk_sn
+                                                                                                                struct_packed_size_map -> collections.contains_key pk_sn -> pk_has
+                                                                                                                pk_has == false
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err2 "unknown @packed struct: " pk_sn
+                                                                                                                struct_packed_size_map -> collections.get_or pk_sn 0 -> pk_val
+                                                                                                                true -> pk_ok
+                                                                                                        s0_mem_n == "offset_of"
+                                                                                                            yes ->
+                                                                                                                s0_scnt != 3
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err "packed.offset_of expects 2 arguments (StructName, field)"
+                                                                                                                s0_stoks -> collections.at 1 | "" -> pk_sn
+                                                                                                                s0_stoks -> collections.at 2 | "" -> pk_fn
+                                                                                                                pk_sn -> text.append ":" -> text.append pk_fn -> pk_fk
+                                                                                                                struct_packed_off_map -> collections.contains_key pk_fk -> pk_has
+                                                                                                                pk_has == false
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err2 "unknown @packed field: " pk_fk
+                                                                                                                struct_packed_off_map -> collections.get_or pk_fk 0 -> pk_val
+                                                                                                                true -> pk_ok
+                                                                                                        s0_mem_n == "width_of"
+                                                                                                            yes ->
+                                                                                                                s0_scnt != 3
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err "packed.width_of expects 2 arguments (StructName, field)"
+                                                                                                                s0_stoks -> collections.at 1 | "" -> pk_sn
+                                                                                                                s0_stoks -> collections.at 2 | "" -> pk_fn
+                                                                                                                pk_sn -> text.append ":" -> text.append pk_fn -> pk_fk
+                                                                                                                struct_packed_fwidth_map -> collections.contains_key pk_fk -> pk_has
+                                                                                                                pk_has == false
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err2 "unknown @packed field: " pk_fk
+                                                                                                                struct_packed_fwidth_map -> collections.get_or pk_fk 0 -> pk_val
+                                                                                                                true -> pk_ok
+                                                                                                        s0_mem_n == "is_packed"
+                                                                                                            yes ->
+                                                                                                                s0_scnt != 2
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err "packed.is_packed expects 1 argument (StructName)"
+                                                                                                                s0_stoks -> collections.at 1 | "" -> pk_sn
+                                                                                                                struct_packed_map -> collections.contains_key pk_sn -> pk_has
+                                                                                                                pk_has
+                                                                                                                    yes ->
+                                                                                                                        1 -> pk_val
+                                                                                                                    no ->
+                                                                                                                        0 -> pk_val
+                                                                                                                2 -> pk_bty
+                                                                                                                true -> pk_ok
+                                                                                                        s0_mem_n == "assert_size"
+                                                                                                            yes ->
+                                                                                                                s0_scnt != 3
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err "packed.assert_size expects 2 arguments (StructName, bytes)"
+                                                                                                                s0_stoks -> collections.at 1 | "" -> pk_sn
+                                                                                                                s0_stoks -> collections.at 2 | "" -> pk_es
+                                                                                                                struct_packed_size_map -> collections.contains_key pk_sn -> pk_has
+                                                                                                                pk_has == false
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err2 "unknown @packed struct: " pk_sn
+                                                                                                                pk_es -> convert.to_int -> result.is_ok -> pk_eok
+                                                                                                                pk_eok == false
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err2 "packed.assert_size expected integer literal, got: " pk_es
+                                                                                                                pk_es -> convert.to_int | 0 -> pk_exp
+                                                                                                                struct_packed_size_map -> collections.get_or pk_sn 0 -> pk_act
+                                                                                                                pk_act != pk_exp
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err2 "packed.assert_size mismatch for " pk_sn
+                                                                                                                1 -> pk_val
+                                                                                                                2 -> pk_bty
+                                                                                                                true -> pk_ok
+                                                                                                        s0_mem_n == "assert_offset"
+                                                                                                            yes ->
+                                                                                                                s0_scnt != 4
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err "packed.assert_offset expects 3 arguments (StructName, field, offset)"
+                                                                                                                s0_stoks -> collections.at 1 | "" -> pk_sn
+                                                                                                                s0_stoks -> collections.at 2 | "" -> pk_fn
+                                                                                                                s0_stoks -> collections.at 3 | "" -> pk_es
+                                                                                                                pk_sn -> text.append ":" -> text.append pk_fn -> pk_fk
+                                                                                                                struct_packed_off_map -> collections.contains_key pk_fk -> pk_has
+                                                                                                                pk_has == false
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err2 "unknown @packed field: " pk_fk
+                                                                                                                pk_es -> convert.to_int -> result.is_ok -> pk_eok
+                                                                                                                pk_eok == false
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err2 "packed.assert_offset expected integer literal, got: " pk_es
+                                                                                                                pk_es -> convert.to_int | 0 -> pk_exp
+                                                                                                                struct_packed_off_map -> collections.get_or pk_fk 0 -> pk_act
+                                                                                                                pk_act != pk_exp
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err2 "packed.assert_offset mismatch for " pk_fk
+                                                                                                                1 -> pk_val
+                                                                                                                2 -> pk_bty
+                                                                                                                true -> pk_ok
+                                                                                                        pk_ok == false
+                                                                                                            yes ->
+                                                                                                                line_no -> line_err2 "unknown packed function: " s0_mem_n
+                                                                                                        pk_bty -> s0_base_ty
+                                                                                                        pk_bty == 2
+                                                                                                            yes ->
+                                                                                                                2 -> set pk_ckind
+                                                                                                            no ->
+                                                                                                                1 -> set pk_ckind
+                                                                                                        pk_ckind == 2
+                                                                                                            yes ->
+                                                                                                                pk_val -> convert.to_str -> pk_vs
+                                                                                                                "B:" -> text.append pk_vs -> pk_ck
+                                                                                                            no ->
+                                                                                                                pk_val -> int_key -> pk_ck
+                                                                                                        const_map -> collections.contains_key pk_ck -> pk_ch
+                                                                                                        0 -> set pk_cx
+                                                                                                        pk_ch
+                                                                                                            yes ->
+                                                                                                                const_map -> collections.get_or pk_ck 0 -> pk_cx
+                                                                                                            no ->
+                                                                                                                const_kinds -> collections.count -> pk_cx
+                                                                                                                const_kinds -> collections.add pk_ckind -> const_kinds
+                                                                                                                const_ints -> collections.add pk_val -> const_ints
+                                                                                                                const_strs -> collections.add "" -> const_strs
+                                                                                                                const_map -> collections.put pk_ck pk_cx -> const_map
+                                                                                                        all_op_k -> collections.add 1 -> all_op_k
+                                                                                                        all_op_a -> collections.add pk_cx -> all_op_a
+                                                                                                        all_op_b -> collections.add 0 -> all_op_b
+                                                                                                        all_op_c -> collections.add 0 -> all_op_c
+                                                                                                        all_op_d -> collections.add 0 -> all_op_d
+                                                                                                        all_op_ln -> collections.add line_no -> all_op_ln
+                                                                                                        all_op_col -> collections.add cur_col -> all_op_col
                                                                                                 loop s0_sargc
                                                                                                     s0_stoks -> collections.at s0_sai | "" -> s0_sa
                                                                                                     s0_sa -> is_quoted -> s0_saq

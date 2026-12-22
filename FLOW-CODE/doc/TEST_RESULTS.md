@@ -11,6 +11,34 @@ Canonical log for active verification runs, conformance checks, and memory measu
 
 ## Active Verification Runs
 
+### 2026-12-22 — Wave 27: Phase 8 Step 8.6 Stack-Unboxed Structs & Phase 7D.1 Hosted `@packed` Layout
+
+- **Phase 8 Step 8.6 (`compiler_fc/native_x64.flow`):**
+  - Pre-scan (gated on `ph_opt_ok == 1`, unshielded & non-`@const_time`, after moving `ph_jmp_tgt` before `frame_bytes`) identifies non-escaping `StructCtor(ob) + StoreLocal(s)` locals (`1 <= fcnt <= 8`, `s >= pc`, single store, every `LoadLocal(s)` immediately followed by `GetField(ob, f)` and not a jump target, not referenced by `FormatString`).
+  - Fields live directly in stack frame slots `[rbp + slot_disp(base + f)]` (automatically scanned by FlowCode's conservative mark-sweep GC), with zero `rt_alloc`, zero extra frame bytes when none qualify, and fused `LoadLocal(s) + GetField(ob, f) (+ StoreLocal(dst))`.
+- **Phase 7D.1 (`compiler_fc/main.flow`):**
+  - Added `@packed` attribute (Pass 1 validation + Pass 2 skip) enforcing fixed-width scalar/array types (`u8/i8/bool`, `u16/i16`, `u32/i32`, `u64/i64/usize/int`, `T[N]`), exact byte-offset/size tracking, and compile-time `packed.size_of`, `packed.offset_of`, `packed.width_of`, `packed.is_packed`, `packed.assert_size`, `packed.assert_offset` (zero runtime bloat, `.flowc` v1/v2 wire format unchanged).
+- **Fixed Point & Zero-Bloat:**
+  - `python3 FLOW-CODE/scripts/gen-flowc.py` → `1,931,556` B (`218` compiler functions).
+  - 3-stage self-hosting fixed-point rebuild: `stage1 = stage2 = stage3 = 1,215,938` B (`cmp` **byte-identical**, SHA-256 `9ac968832e25581def433d84f734c2bc35c6924a0d9a3a0cbe3d47307c9a8b48`); total `bin/` = **`1,601,454` B**.
+  - `FLOW-CODE/examples/phase2/62-wave27-escape-packed.flow` (`6,959` B): `stack_sum=501500`, `gc_tag=t_499:124750`, `esc_sum=42`, `packed=20:4:12:4:1:0`, `WAVE27_OK`.
+  - Zero-bloat `examples/phase1/01-hello.flow`: Wave 26 `1,827` B vs Wave 27 **`1,827` B**.
+  - Negative `@packed` compile-time rejections (`5/5`, exit `1`): `string` field rejected, `assert_size` mismatch rejected, `assert_offset` mismatch rejected, `@packed` before `@fn` rejected, `@packed` before `#Enum` rejected.
+- **Benchmark Wave 27 (`sh FLOW-CODE/scripts/bench.sh`, exact outputs verified):**
+
+| Workload | Compile (ms) | Size (B) | Med (ms) | Mean (ms) | RSS (KiB) | Stdout |
+|---|---:|---:|---:|---:|---:|---|
+| `int_sum` | `6.75` | `4,501` | `18.80` | `19.47` | `12,868` | `12500002500000` |
+| `mix_loop` | `7.09` | `4,612` | `28.22` | `29.74` | `12,868` | `-2960081089534895615` |
+| `str_churn` | `7.61` | `4,778` | `80.70` | `84.28` | `13,076` | `item_199999` |
+| `struct_scan` | `21.81` | **`4,707`** (`-41` B) | **`7.01`** (**`6.85×`** vs W26 `48.01`) | **`7.18`** | `12,868` | `249999500000` |
+| `list_build` | `8.15` | `5,317` | `18.77` | `18.59` | `12,868` | `100000` |
+
+- **Full Regression Suite (after installing Wave 27 `flowc`):**
+  - `env -i PATH=/usr/bin:/bin sh FLOW-CODE/scripts/verify.sh` → **`12/12` PASS** (Phase 1 `11/11`, Phase 2 `61/61`, Phase 3 `out=27`, `GC 400k` `rc=0 maxrss_kb=13644`, fixed-point byte-identical `1,215,938` B, W^X `8/8 OK`, SHA256SUMS `8/8 OK`).
+  - `python3 FLOW-CODE/scripts/conformance.py` → **`FLOWCODE_CONFORMANCE=PASS`** (`73/73`, `GC_LARGE_256K=OK maxrss_kb=14324`, `SUPPORTED_158_CONFORMANCE=OK covered=158/158`, `FEATURE_MATRIX total=221 supported=158 partial=0 deferred=63`).
+  - `python3 FLOW-CODE/scripts/fuzz_smoke.py` → **`FUZZ_SMOKE total=220 crashes=0 FUZZ_SMOKE=PASS`**.
+
 ### 2026-12-22 — Wave 26: Phase 7D.2 Dynamic Intrinsics, Phase 8 Step 8.5 Leaf Inlining & Step 8.7 Arena Allocator
 
 - **Phase 7D.2 (`compiler_fc/flow_freestanding.flow`, `68,729` B, SHA-256 `51d1f0a5b62df95eab4979d09d420f537d08caae92c2c43072742afab7b55ddb`):**
