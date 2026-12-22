@@ -1,0 +1,23 @@
+// Slint UI schema matching examples/phase4/task_counter/main.flow public functions.
+import { Button } from "std-widgets.slint";
+
+export component TaskCounterWindow inherits Window {
+    title: "FlowCode Task Counter";
+    in-out property <int> total: 0;
+    in-out property <int> done: 0;
+    in-out property <string> summary: "total=0 done=0 remaining=0";
+
+    callback add_task();
+    callback complete_task();
+
+    VerticalLayout {
+        spacing: 8px;
+        padding: 16px;
+        Text { text: root.summary; font-size: 16px; }
+        HorizontalLayout {
+            spacing: 8px;
+            Button { text: "Add Task"; clicked => { root.add_task(); } }
+            Button { text: "Complete Task"; clicked => { root.complete_task(); } }
+        }
+    }
+}

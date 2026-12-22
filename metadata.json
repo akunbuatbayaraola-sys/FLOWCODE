@@ -1,0 +1,6 @@
+{
+  "name": "FlowCode Workbench",
+  "description": "Interactive explorer and runner for the self-hosted FlowCode native x86-64 toolchain, feature matrix, roadmap, and repository.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,30 @@
+@no_std
+@kernel
+// Wave 19+20 (Phase 7D.2): exercises memory fences, cache flush, CR2/CR4 reads,
+// 16/32-bit port I/O, 16/64-bit MMIO, lgdt/lidt, and iretq with zero Linux syscalls.
+cpu.cli
+cpu.mfence
+cpu.lfence
+cpu.sfence
+cpu.wbinvd
+cpu.cr2_read
+cpu.cr4_read
+port.in_u16 0x3f8
+port.in_u32 0x3f8
+port.out_u16 0x3f8 0x1234
+port.out_u32 0x3f8 0x12345678
+mmio.read_u16 0xb8000
+mmio.write_u16 0xb8000 0x0f41
+mmio.read_u64 0x109000
+mmio.write_u64 0x109000 0x0102030405060708
+cpu.lgdt 0x100090
+cpu.lidt 0x108000
+cpu.sgdt 0x100090
+cpu.sidt 0x108000
+cpu.cr0_read
+cpu.cr0_write
+cpu.cr4_write
+cpu.int3
+cpu.iretq
+port.out_u8 0x3f8 "HW_OK\n"
+cpu.hlt
