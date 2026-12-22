@@ -10622,6 +10622,22 @@ use debug
             add_int_unique live 13 -> live
             add_int_unique live 37 -> live
             add_int_unique live 38 -> live
+    list_has_int live 146 -> h_ar0
+    list_has_int live 147 -> h_ar1
+    list_has_int live 148 -> h_ar2
+    list_has_int live 149 -> h_ar3
+    list_has_int live 150 -> h_ar4
+    h_ar0 or h_ar1 -> h_ar_a
+    h_ar2 or h_ar3 -> h_ar_b
+    h_ar_a or h_ar_b -> h_ar_ab
+    h_ar_ab or h_ar4 -> h_ar_any
+    h_ar_any
+        yes ->
+            add_int_unique live 146 -> live
+            add_int_unique live 9 -> live
+            add_int_unique live 11 -> live
+            add_int_unique live 13 -> live
+            add_int_unique live 38 -> live
     list_has_int live 136 -> h_136
     h_136
         yes ->
@@ -12614,6 +12630,12 @@ use debug
                                 bytes_eq_str data pmst pmln "collections" -> pis_c
                                 bytes_eq_str data pms2 pml2 "find" -> pis_f
                                 bytes_eq_str data pmst pmln "fs" -> pis_fs
+                                bytes_eq_str data pmst pmln "mem" -> pis_mem
+                                bytes_eq_str data pms2 pml2 "arena_new" -> pis_ar_new
+                                bytes_eq_str data pms2 pml2 "arena_alloc" -> pis_ar_alloc
+                                bytes_eq_str data pms2 pml2 "arena_used" -> pis_ar_used
+                                bytes_eq_str data pms2 pml2 "arena_reset" -> pis_ar_reset
+                                bytes_eq_str data pms2 pml2 "arena_free" -> pis_ar_free
                                 bytes_eq_str data pms2 pml2 "join" -> pis_jn
                                 bytes_eq_str data pms2 pml2 "parent" -> pis_par
                                 bytes_eq_str data pms2 pml2 "file_name" -> pis_fn
@@ -13009,6 +13031,15 @@ use debug
                                 pis_fs and pis_f4
                                     yes ->
                                         5 -> pr_t
+                                pis_ar_new or pis_ar_alloc -> pis_ar_i1
+                                pis_ar_i1 or pis_ar_used -> pis_ar_i
+                                pis_mem and pis_ar_i
+                                    yes ->
+                                        21 -> pr_t
+                                pis_ar_reset or pis_ar_free -> pis_ar_u
+                                pis_mem and pis_ar_u
+                                    yes ->
+                                        5 -> pr_t
                                 pis_chk or pis_win -> pis_cw
                                 pis_cw or pis_spa -> pis_cws
                                 pis_c and pis_cws
@@ -13386,6 +13417,261 @@ use debug
                 vm_used_map -> collections.get_or vm_dk 255 -> vm_dv
                 vm_op_dec -> collections.add vm_dv -> vm_op_dec
                 vdi + 1 -> vdi
+
+    // Wave 26 (Phase 8 Step 8.5): pre-scan pure small leaf int/bool functions for inlining
+    empty_ints -> set fn_inl_ok
+    empty_ints -> set fn_inl_ret_ty
+    0 -> set inx_i
+    loop fn_cnt
+        fn_pcounts -> collections.at inx_i | 0 -> inx_pc
+        fn_lcounts -> collections.at inx_i | 0 -> inx_lc
+        fn_op_starts -> collections.at inx_i | 0 -> inx_st
+        fn_op_counts -> collections.at inx_i | 0 -> inx_cnt
+        fn_is_turbo -> collections.at inx_i | 0 -> inx_tb
+        fn_is_shield -> collections.at inx_i | 0 -> inx_sh
+        fn_is_ct -> collections.at inx_i | 0 -> inx_ct
+        1 -> set inx_good
+        0 -> set inx_rt
+        inx_cnt < 2
+            yes ->
+                0 -> inx_good
+        inx_cnt > 16
+            yes ->
+                0 -> inx_good
+        inx_lc > 8
+            yes ->
+                0 -> inx_good
+        inx_pc > 6
+            yes ->
+                0 -> inx_good
+        inx_tb != 0
+            yes ->
+                0 -> inx_good
+        inx_sh != 0
+            yes ->
+                0 -> inx_good
+        inx_ct != 0
+            yes ->
+                0 -> inx_good
+        empty_int_map -> set inx_lt
+        inx_good == 1
+            yes ->
+                inx_i -> convert.to_str -> inx_fk
+                0 -> set inx_pi
+                loop inx_pc
+                    inx_pi -> convert.to_str -> inx_pk
+                    inx_fk -> text.append ":" -> text.append inx_pk -> inx_key
+                    fn_param_tys -> collections.get_or inx_key 1 -> inx_pt
+                    inx_pt != 1
+                        yes ->
+                            inx_pt != 2
+                                yes ->
+                                    0 -> inx_good
+                    inx_lt -> collections.put inx_pk inx_pt -> inx_lt
+                    inx_pi + 1 -> inx_pi
+        empty_ints -> set inx_ts
+        inx_cnt - 1 -> set inx_body_n
+        inx_cnt >= 3
+            yes ->
+                inx_st + inx_cnt - 1 -> inx_t1_oi
+                inx_st + inx_cnt - 2 -> inx_t2_oi
+                op_k -> collections.at inx_t1_oi | 0 -> inx_t1_k
+                op_k -> collections.at inx_t2_oi | 0 -> inx_t2_k
+                inx_t1_k == 17
+                    yes ->
+                        inx_t2_k == 16
+                            yes ->
+                                inx_cnt - 2 -> inx_body_n
+        inx_good == 1
+            yes ->
+                0 -> set inx_j
+                loop inx_body_n
+                    inx_good == 1
+                        yes ->
+                            inx_st + inx_j -> inx_oi
+                            op_k -> collections.at inx_oi | 0 -> inx_ok
+                            op_a -> collections.at inx_oi | 0 -> inx_oa
+                            0 -> set inx_matched
+                            inx_ok == 1
+                                yes ->
+                                    1 -> inx_matched
+                                    c_kinds -> collections.at inx_oa | 0 -> inx_ck
+                                    inx_ck == 1
+                                        yes ->
+                                            inx_ts -> collections.add 1 -> inx_ts
+                                        no ->
+                                            inx_ck == 3
+                                                yes ->
+                                                    inx_ts -> collections.add 2 -> inx_ts
+                                                no ->
+                                                    0 -> inx_good
+                            inx_ok == 2
+                                yes ->
+                                    1 -> inx_matched
+                                    inx_oa < 0
+                                        yes ->
+                                            0 -> inx_good
+                                        no ->
+                                            inx_oa >= inx_lc
+                                                yes ->
+                                                    0 -> inx_good
+                                                no ->
+                                                    inx_oa -> convert.to_str -> inx_lk
+                                                    inx_lt -> collections.get_or inx_lk 0 -> inx_vt
+                                                    inx_vt == 1
+                                                        yes ->
+                                                            inx_ts -> collections.add 1 -> inx_ts
+                                                        no ->
+                                                            inx_vt == 2
+                                                                yes ->
+                                                                    inx_ts -> collections.add 2 -> inx_ts
+                                                                no ->
+                                                                    0 -> inx_good
+                            inx_ok == 3
+                                yes ->
+                                    1 -> inx_matched
+                                    inx_ts -> collections.count -> inx_sn
+                                    inx_oa < 0
+                                        yes ->
+                                            0 -> inx_good
+                                    inx_oa >= inx_lc
+                                        yes ->
+                                            0 -> inx_good
+                                    inx_sn < 1
+                                        yes ->
+                                            0 -> inx_good
+                                        no ->
+                                            inx_ts -> collections.last | 0 -> inx_sv
+                                            inx_ts -> collections.remove_last -> inx_ts
+                                            inx_sv != 1
+                                                yes ->
+                                                    inx_sv != 2
+                                                        yes ->
+                                                            0 -> inx_good
+                                            inx_oa -> convert.to_str -> inx_lk
+                                            inx_lt -> collections.put inx_lk inx_sv -> inx_lt
+                            inx_ok == 8
+                                yes ->
+                                    1 -> inx_matched
+                                    inx_ts -> collections.count -> inx_sn
+                                    inx_sn < 1
+                                        yes ->
+                                            0 -> inx_good
+                                        no ->
+                                            inx_ts -> collections.last | 0 -> inx_ut
+                                            inx_ts -> collections.remove_last -> inx_ts
+                                            inx_oa == 0
+                                                yes ->
+                                                    inx_ut == 1
+                                                        yes ->
+                                                            inx_ts -> collections.add 1 -> inx_ts
+                                                        no ->
+                                                            0 -> inx_good
+                                                no ->
+                                                    inx_oa == 1
+                                                        yes ->
+                                                            inx_ut == 2
+                                                                yes ->
+                                                                    inx_ts -> collections.add 2 -> inx_ts
+                                                                no ->
+                                                                    0 -> inx_good
+                                                        no ->
+                                                            0 -> inx_good
+                            inx_ok == 9
+                                yes ->
+                                    1 -> inx_matched
+                                    inx_ts -> collections.count -> inx_sn
+                                    inx_sn < 2
+                                        yes ->
+                                            0 -> inx_good
+                                        no ->
+                                            inx_ts -> collections.last | 0 -> inx_r
+                                            inx_ts -> collections.remove_last -> inx_ts
+                                            inx_ts -> collections.last | 0 -> inx_l
+                                            inx_ts -> collections.remove_last -> inx_ts
+                                            inx_oa <= 4
+                                                yes ->
+                                                    inx_oa >= 0
+                                                        yes ->
+                                                            inx_l == 1
+                                                                yes ->
+                                                                    inx_r == 1
+                                                                        yes ->
+                                                                            inx_ts -> collections.add 1 -> inx_ts
+                                                                        no ->
+                                                                            0 -> inx_good
+                                                                no ->
+                                                                    0 -> inx_good
+                                                        no ->
+                                                            0 -> inx_good
+                                                no ->
+                                                    inx_oa <= 6
+                                                        yes ->
+                                                            inx_l == inx_r
+                                                                yes ->
+                                                                    inx_l == 1
+                                                                        yes ->
+                                                                            inx_ts -> collections.add 2 -> inx_ts
+                                                                        no ->
+                                                                            inx_l == 2
+                                                                                yes ->
+                                                                                    inx_ts -> collections.add 2 -> inx_ts
+                                                                                no ->
+                                                                                    0 -> inx_good
+                                                                no ->
+                                                                    0 -> inx_good
+                                                        no ->
+                                                            inx_oa <= 10
+                                                                yes ->
+                                                                    inx_l == 1
+                                                                        yes ->
+                                                                            inx_r == 1
+                                                                                yes ->
+                                                                                    inx_ts -> collections.add 2 -> inx_ts
+                                                                                no ->
+                                                                                    0 -> inx_good
+                                                                        no ->
+                                                                            0 -> inx_good
+                                                                no ->
+                                                                    inx_oa <= 12
+                                                                        yes ->
+                                                                            inx_l == 2
+                                                                                yes ->
+                                                                                    inx_r == 2
+                                                                                        yes ->
+                                                                                            inx_ts -> collections.add 2 -> inx_ts
+                                                                                        no ->
+                                                                                            0 -> inx_good
+                                                                                no ->
+                                                                                    0 -> inx_good
+                                                                        no ->
+                                                                            0 -> inx_good
+                            inx_matched == 0
+                                yes ->
+                                    0 -> inx_good
+                    inx_j + 1 -> inx_j
+        inx_good == 1
+            yes ->
+                inx_st + inx_body_n -> inx_last_oi
+                op_k -> collections.at inx_last_oi | 0 -> inx_lok
+                inx_ts -> collections.count -> inx_lsn
+                inx_lok != 16
+                    yes ->
+                        0 -> inx_good
+                inx_lsn != 1
+                    yes ->
+                        0 -> inx_good
+                inx_good == 1
+                    yes ->
+                        inx_ts -> collections.last | 0 -> inx_rt
+                        inx_rt != 1
+                            yes ->
+                                inx_rt != 2
+                                    yes ->
+                                        0 -> inx_good
+        fn_inl_ok -> collections.add inx_good -> fn_inl_ok
+        fn_inl_ret_ty -> collections.add inx_rt -> fn_inl_ret_ty
+        inx_i + 1 -> inx_i
 
     // Compile each function
     empty_ints -> set fn_offsets
@@ -14102,8 +14388,39 @@ use debug
                 fi + 1 -> fi
                 next
 
-        // Frame: lc locals + 24 loop words (8 nested x 3 qwords) + 1 loop_sp slot
-        lc + 25 -> total_slots
+        // Wave 26 (Phase 8 Step 8.5): reserve 8 inline scratch slots only when caller has an inlineable leaf call
+        0 - 1 -> set in_base_slot
+        lc + 25 -> set total_slots
+        shield_mode == 0
+            yes ->
+                cur_fn_ct == 0
+                    yes ->
+                        0 -> set in_has_any
+                        0 -> set ih_i
+                        loop f_cnt
+                            f_start + ih_i -> ih_oi
+                            op_k -> collections.at ih_oi | 0 -> ih_ok
+                            op_a -> collections.at ih_oi | 0 -> ih_oa
+                            op_b -> collections.at ih_oi | 0 -> ih_ob
+                            op_d -> collections.at ih_oi | 0 -> ih_od
+                            ih_ok == 10
+                                yes ->
+                                    ih_oa == 0
+                                        yes ->
+                                            ih_ob != fi
+                                                yes ->
+                                                    fn_inl_ok -> collections.at ih_ob | 0 -> ih_eok
+                                                    fn_pcounts -> collections.at ih_ob | 0 -> ih_epc
+                                                    ih_eok == 1
+                                                        yes ->
+                                                            ih_od == ih_epc
+                                                                yes ->
+                                                                    1 -> in_has_any
+                            ih_i + 1 -> ih_i
+                        in_has_any == 1
+                            yes ->
+                                lc + 25 -> in_base_slot
+                                in_base_slot + 8 -> total_slots
         total_slots * 8 -> frame_bytes
         lc + 24 -> loop_sp_slot
         slot_disp loop_sp_slot -> loop_sp_disp
@@ -15799,22 +16116,330 @@ use debug
             // Call(target_kind=oa, b, c, argc=od)
             ok == 10
                 yes ->
-                    // User function call
+                    // User function call (Wave 26 Phase 8 Step 8.5: inline pure small leaf int/bool functions)
                     oa == 0
                         yes ->
                             loop od
                                 ty_stack -> collections.remove_last -> ty_stack
-                            code -> push_u8 232 -> code
-                            code -> collections.count -> ucp
-                            user_call_pos -> collections.add ucp -> user_call_pos
-                            user_call_tgt -> collections.add ob -> user_call_tgt
-                            code -> push_u32 0 -> code
-                            od > 0
+                            0 -> set do_inline
+                            in_base_slot >= 0
                                 yes ->
-                                    od * 8 -> pop_bytes
-                                    code -> push_u8 72 -> push_u8 129 -> push_u8 196 -> push_i32 pop_bytes -> code
-                            code -> push_u8 80 -> code
-                            ty_stack -> collections.add 1 -> ty_stack
+                                    ob != fi
+                                        yes ->
+                                            fn_inl_ok -> collections.at ob | 0 -> ic_ok
+                                            fn_pcounts -> collections.at ob | 0 -> ic_pc
+                                            ic_ok == 1
+                                                yes ->
+                                                    od == ic_pc
+                                                        yes ->
+                                                            1 -> do_inline
+                            do_inline == 1
+                                yes ->
+                                    // Pop arguments into scratch slots in_base_slot + (od-1..0)
+                                    0 -> set ic_ai
+                                    loop od
+                                        od - 1 - ic_ai -> ic_slot_rel
+                                        in_base_slot + ic_slot_rel -> ic_slot_abs
+                                        slot_disp ic_slot_abs -> ic_disp
+                                        // pop rax; mov [rbp + ic_disp], rax
+                                        code -> push_u8 88 -> code
+                                        code -> push_u8 72 -> push_u8 137 -> push_u8 133 -> push_i32 ic_disp -> code
+                                        ic_ai + 1 -> ic_ai
+                                    fn_op_starts -> collections.at ob | 0 -> ic_st
+                                    fn_op_counts -> collections.at ob | 0 -> ic_cnt
+                                    ic_cnt - 1 -> set ic_body_n
+                                    ic_cnt >= 3
+                                        yes ->
+                                            ic_st + ic_cnt - 1 -> ic_t1_oi
+                                            op_k -> collections.at ic_t1_oi | 0 -> ic_t1_k
+                                            ic_t1_k == 17
+                                                yes ->
+                                                    ic_cnt - 2 -> ic_body_n
+                                    0 -> set ic_skip
+                                    0 -> set ic_j
+                                    loop ic_body_n
+                                        ic_skip > 0
+                                            yes ->
+                                                ic_skip - 1 -> ic_skip
+                                                ic_j + 1 -> ic_j
+                                                next
+                                        ic_st + ic_j -> ic_oi
+                                        op_k -> collections.at ic_oi | 0 -> ic_k
+                                        op_a -> collections.at ic_oi | 0 -> ic_a
+                                        0 -> set ic_fused
+                                        // Lookahead peepholes: Const/LoadLocal + Add/Sub/Mul, and trailing StoreLocal+LoadLocal
+                                        ic_j + 1 < ic_body_n
+                                            yes ->
+                                                ic_st + ic_j + 1 -> ic_oi2
+                                                op_k -> collections.at ic_oi2 | 0 -> ic_k2
+                                                op_a -> collections.at ic_oi2 | 0 -> ic_a2
+                                                // Trailing StoreLocal(s); LoadLocal(s) before Return -> no-op
+                                                ic_k == 3
+                                                    yes ->
+                                                        ic_k2 == 2
+                                                            yes ->
+                                                                ic_a == ic_a2
+                                                                    yes ->
+                                                                        ic_j + 2 == ic_body_n
+                                                                            yes ->
+                                                                                1 -> ic_fused
+                                                                                1 -> ic_skip
+                                                // Const(imm32) + Add/Sub/Mul
+                                                ic_fused == 0
+                                                    yes ->
+                                                        ic_k == 1
+                                                            yes ->
+                                                                ic_k2 == 9
+                                                                    yes ->
+                                                                        c_ints -> collections.at ic_a | 0 -> ic_cv
+                                                                        ic_cv >= 0 - 2147483648
+                                                                            yes ->
+                                                                                ic_cv <= 2147483647
+                                                                                    yes ->
+                                                                                        ic_a2 == 0
+                                                                                            yes ->
+                                                                                                // pop rax; add rax, imm32; jo ovf; push rax
+                                                                                                code -> push_u8 88 -> push_u8 72 -> push_u8 5 -> push_i32 ic_cv -> code
+                                                                                                code -> push_u8 15 -> push_u8 128 -> code
+                                                                                                code -> collections.count -> ov_p
+                                                                                                code -> push_u32 0 -> code
+                                                                                                rt_call_pos -> collections.add ov_p -> rt_call_pos
+                                                                                                rt_call_id -> collections.add 5 -> rt_call_id
+                                                                                                code -> push_u8 80 -> code
+                                                                                                1 -> ic_fused
+                                                                                                1 -> ic_skip
+                                                                                        ic_a2 == 1
+                                                                                            yes ->
+                                                                                                // pop rax; sub rax, imm32; jo ovf; push rax
+                                                                                                code -> push_u8 88 -> push_u8 72 -> push_u8 45 -> push_i32 ic_cv -> code
+                                                                                                code -> push_u8 15 -> push_u8 128 -> code
+                                                                                                code -> collections.count -> ov_p
+                                                                                                code -> push_u32 0 -> code
+                                                                                                rt_call_pos -> collections.add ov_p -> rt_call_pos
+                                                                                                rt_call_id -> collections.add 5 -> rt_call_id
+                                                                                                code -> push_u8 80 -> code
+                                                                                                1 -> ic_fused
+                                                                                                1 -> ic_skip
+                                                                                        ic_a2 == 2
+                                                                                            yes ->
+                                                                                                // pop rax; imul rax, rax, imm32; jo ovf; push rax
+                                                                                                code -> push_u8 88 -> push_u8 72 -> push_u8 105 -> push_u8 192 -> push_i32 ic_cv -> code
+                                                                                                code -> push_u8 15 -> push_u8 128 -> code
+                                                                                                code -> collections.count -> ov_p
+                                                                                                code -> push_u32 0 -> code
+                                                                                                rt_call_pos -> collections.add ov_p -> rt_call_pos
+                                                                                                rt_call_id -> collections.add 5 -> rt_call_id
+                                                                                                code -> push_u8 80 -> code
+                                                                                                1 -> ic_fused
+                                                                                                1 -> ic_skip
+                                                // LoadLocal(s) + Add/Sub/Mul
+                                                ic_fused == 0
+                                                    yes ->
+                                                        ic_k == 2
+                                                            yes ->
+                                                                ic_k2 == 9
+                                                                    yes ->
+                                                                        in_base_slot + ic_a -> ic_sa
+                                                                        slot_disp ic_sa -> ic_disp
+                                                                        ic_a2 == 0
+                                                                            yes ->
+                                                                                // pop rax; add rax, [rbp+disp]; jo ovf; push rax
+                                                                                code -> push_u8 88 -> push_u8 72 -> push_u8 3 -> push_u8 133 -> push_i32 ic_disp -> code
+                                                                                code -> push_u8 15 -> push_u8 128 -> code
+                                                                                code -> collections.count -> ov_p
+                                                                                code -> push_u32 0 -> code
+                                                                                rt_call_pos -> collections.add ov_p -> rt_call_pos
+                                                                                rt_call_id -> collections.add 5 -> rt_call_id
+                                                                                code -> push_u8 80 -> code
+                                                                                1 -> ic_fused
+                                                                                1 -> ic_skip
+                                                                        ic_a2 == 1
+                                                                            yes ->
+                                                                                // pop rax; sub rax, [rbp+disp]; jo ovf; push rax
+                                                                                code -> push_u8 88 -> push_u8 72 -> push_u8 43 -> push_u8 133 -> push_i32 ic_disp -> code
+                                                                                code -> push_u8 15 -> push_u8 128 -> code
+                                                                                code -> collections.count -> ov_p
+                                                                                code -> push_u32 0 -> code
+                                                                                rt_call_pos -> collections.add ov_p -> rt_call_pos
+                                                                                rt_call_id -> collections.add 5 -> rt_call_id
+                                                                                code -> push_u8 80 -> code
+                                                                                1 -> ic_fused
+                                                                                1 -> ic_skip
+                                                                        ic_a2 == 2
+                                                                            yes ->
+                                                                                // pop rax; imul rax, [rbp+disp]; jo ovf; push rax
+                                                                                code -> push_u8 88 -> push_u8 72 -> push_u8 15 -> push_u8 175 -> push_u8 133 -> push_i32 ic_disp -> code
+                                                                                code -> push_u8 15 -> push_u8 128 -> code
+                                                                                code -> collections.count -> ov_p
+                                                                                code -> push_u32 0 -> code
+                                                                                rt_call_pos -> collections.add ov_p -> rt_call_pos
+                                                                                rt_call_id -> collections.add 5 -> rt_call_id
+                                                                                code -> push_u8 80 -> code
+                                                                                1 -> ic_fused
+                                                                                1 -> ic_skip
+                                        ic_fused == 1
+                                            yes ->
+                                                ic_j + 1 -> ic_j
+                                                next
+                                        ic_k == 1
+                                            yes ->
+                                                c_ints -> collections.at ic_a | 0 -> ic_cv
+                                                emit_mov_rax_imm64 code ic_cv -> code
+                                                code -> push_u8 80 -> code
+                                        ic_k == 2
+                                            yes ->
+                                                in_base_slot + ic_a -> ic_sa
+                                                slot_disp ic_sa -> ic_disp
+                                                code -> push_u8 72 -> push_u8 139 -> push_u8 133 -> push_i32 ic_disp -> code
+                                                code -> push_u8 80 -> code
+                                        ic_k == 3
+                                            yes ->
+                                                in_base_slot + ic_a -> ic_sa
+                                                slot_disp ic_sa -> ic_disp
+                                                code -> push_u8 88 -> code
+                                                code -> push_u8 72 -> push_u8 137 -> push_u8 133 -> push_i32 ic_disp -> code
+                                        ic_k == 8
+                                            yes ->
+                                                code -> push_u8 88 -> code
+                                                ic_a == 0
+                                                    yes ->
+                                                        code -> push_u8 72 -> push_u8 247 -> push_u8 216 -> code
+                                                        code -> push_u8 15 -> push_u8 128 -> code
+                                                        code -> collections.count -> ov_p
+                                                        code -> push_u32 0 -> code
+                                                        rt_call_pos -> collections.add ov_p -> rt_call_pos
+                                                        rt_call_id -> collections.add 5 -> rt_call_id
+                                                    no ->
+                                                        code -> push_u8 72 -> push_u8 131 -> push_u8 240 -> push_u8 1 -> code
+                                                code -> push_u8 80 -> code
+                                        ic_k == 9
+                                            yes ->
+                                                // pop rcx (rhs); pop rax (lhs)
+                                                code -> push_u8 89 -> push_u8 88 -> code
+                                                ic_a == 0
+                                                    yes ->
+                                                        code -> push_u8 72 -> push_u8 1 -> push_u8 200 -> code
+                                                        code -> push_u8 15 -> push_u8 128 -> code
+                                                        code -> collections.count -> ov_p
+                                                        code -> push_u32 0 -> code
+                                                        rt_call_pos -> collections.add ov_p -> rt_call_pos
+                                                        rt_call_id -> collections.add 5 -> rt_call_id
+                                                        code -> push_u8 80 -> code
+                                                ic_a == 1
+                                                    yes ->
+                                                        code -> push_u8 72 -> push_u8 41 -> push_u8 200 -> code
+                                                        code -> push_u8 15 -> push_u8 128 -> code
+                                                        code -> collections.count -> ov_p
+                                                        code -> push_u32 0 -> code
+                                                        rt_call_pos -> collections.add ov_p -> rt_call_pos
+                                                        rt_call_id -> collections.add 5 -> rt_call_id
+                                                        code -> push_u8 80 -> code
+                                                ic_a == 2
+                                                    yes ->
+                                                        code -> push_u8 72 -> push_u8 15 -> push_u8 175 -> push_u8 193 -> code
+                                                        code -> push_u8 15 -> push_u8 128 -> code
+                                                        code -> collections.count -> ov_p
+                                                        code -> push_u32 0 -> code
+                                                        rt_call_pos -> collections.add ov_p -> rt_call_pos
+                                                        rt_call_id -> collections.add 5 -> rt_call_id
+                                                        code -> push_u8 80 -> code
+                                                ic_a == 3
+                                                    yes ->
+                                                        code -> push_u8 72 -> push_u8 133 -> push_u8 201 -> code
+                                                        code -> push_u8 15 -> push_u8 132 -> code
+                                                        code -> collections.count -> dz_p
+                                                        code -> push_u32 0 -> code
+                                                        rt_call_pos -> collections.add dz_p -> rt_call_pos
+                                                        rt_call_id -> collections.add 4 -> rt_call_id
+                                                        code -> push_u8 72 -> push_u8 131 -> push_u8 249 -> push_u8 255 -> code
+                                                        code -> push_u8 15 -> push_u8 133 -> push_i32 19 -> code
+                                                        emit_mov_rdx_imm64 code i64_min -> code
+                                                        code -> push_u8 72 -> push_u8 57 -> push_u8 208 -> code
+                                                        code -> push_u8 15 -> push_u8 132 -> code
+                                                        code -> collections.count -> ov_p
+                                                        code -> push_u32 0 -> code
+                                                        rt_call_pos -> collections.add ov_p -> rt_call_pos
+                                                        rt_call_id -> collections.add 5 -> rt_call_id
+                                                        code -> push_u8 72 -> push_u8 153 -> code
+                                                        code -> push_u8 72 -> push_u8 247 -> push_u8 249 -> code
+                                                        code -> push_u8 80 -> code
+                                                ic_a == 4
+                                                    yes ->
+                                                        code -> push_u8 72 -> push_u8 133 -> push_u8 201 -> code
+                                                        code -> push_u8 15 -> push_u8 132 -> code
+                                                        code -> collections.count -> dz_p
+                                                        code -> push_u32 0 -> code
+                                                        rt_call_pos -> collections.add dz_p -> rt_call_pos
+                                                        rt_call_id -> collections.add 4 -> rt_call_id
+                                                        code -> push_u8 72 -> push_u8 131 -> push_u8 249 -> push_u8 255 -> code
+                                                        code -> push_u8 15 -> push_u8 133 -> push_i32 19 -> code
+                                                        emit_mov_rdx_imm64 code i64_min -> code
+                                                        code -> push_u8 72 -> push_u8 57 -> push_u8 208 -> code
+                                                        code -> push_u8 15 -> push_u8 132 -> code
+                                                        code -> collections.count -> ov_p
+                                                        code -> push_u32 0 -> code
+                                                        rt_call_pos -> collections.add ov_p -> rt_call_pos
+                                                        rt_call_id -> collections.add 5 -> rt_call_id
+                                                        code -> push_u8 72 -> push_u8 153 -> code
+                                                        code -> push_u8 72 -> push_u8 247 -> push_u8 249 -> code
+                                                        code -> push_u8 82 -> code
+                                                ic_a == 5
+                                                    yes ->
+                                                        code -> push_u8 72 -> push_u8 57 -> push_u8 200 -> code
+                                                        code -> push_u8 15 -> push_u8 148 -> push_u8 192 -> code
+                                                        code -> push_u8 72 -> push_u8 15 -> push_u8 182 -> push_u8 192 -> code
+                                                        code -> push_u8 80 -> code
+                                                ic_a == 6
+                                                    yes ->
+                                                        code -> push_u8 72 -> push_u8 57 -> push_u8 200 -> code
+                                                        code -> push_u8 15 -> push_u8 149 -> push_u8 192 -> code
+                                                        code -> push_u8 72 -> push_u8 15 -> push_u8 182 -> push_u8 192 -> code
+                                                        code -> push_u8 80 -> code
+                                                ic_a == 7
+                                                    yes ->
+                                                        code -> push_u8 72 -> push_u8 57 -> push_u8 200 -> code
+                                                        code -> push_u8 15 -> push_u8 156 -> push_u8 192 -> code
+                                                        code -> push_u8 72 -> push_u8 15 -> push_u8 182 -> push_u8 192 -> code
+                                                        code -> push_u8 80 -> code
+                                                ic_a == 8
+                                                    yes ->
+                                                        code -> push_u8 72 -> push_u8 57 -> push_u8 200 -> code
+                                                        code -> push_u8 15 -> push_u8 158 -> push_u8 192 -> code
+                                                        code -> push_u8 72 -> push_u8 15 -> push_u8 182 -> push_u8 192 -> code
+                                                        code -> push_u8 80 -> code
+                                                ic_a == 9
+                                                    yes ->
+                                                        code -> push_u8 72 -> push_u8 57 -> push_u8 200 -> code
+                                                        code -> push_u8 15 -> push_u8 159 -> push_u8 192 -> code
+                                                        code -> push_u8 72 -> push_u8 15 -> push_u8 182 -> push_u8 192 -> code
+                                                        code -> push_u8 80 -> code
+                                                ic_a == 10
+                                                    yes ->
+                                                        code -> push_u8 72 -> push_u8 57 -> push_u8 200 -> code
+                                                        code -> push_u8 15 -> push_u8 157 -> push_u8 192 -> code
+                                                        code -> push_u8 72 -> push_u8 15 -> push_u8 182 -> push_u8 192 -> code
+                                                        code -> push_u8 80 -> code
+                                                ic_a == 11
+                                                    yes ->
+                                                        code -> push_u8 72 -> push_u8 33 -> push_u8 200 -> push_u8 80 -> code
+                                                ic_a == 12
+                                                    yes ->
+                                                        code -> push_u8 72 -> push_u8 9 -> push_u8 200 -> push_u8 80 -> code
+                                        ic_j + 1 -> ic_j
+                                    fn_inl_ret_ty -> collections.at ob | 1 -> ic_ret_ty
+                                    ty_stack -> collections.add ic_ret_ty -> ty_stack
+                                no ->
+                                    code -> push_u8 232 -> code
+                                    code -> collections.count -> ucp
+                                    user_call_pos -> collections.add ucp -> user_call_pos
+                                    user_call_tgt -> collections.add ob -> user_call_tgt
+                                    code -> push_u32 0 -> code
+                                    od > 0
+                                        yes ->
+                                            od * 8 -> pop_bytes
+                                            code -> push_u8 72 -> push_u8 129 -> push_u8 196 -> push_i32 pop_bytes -> code
+                                    code -> push_u8 80 -> code
+                                    ty_stack -> collections.add 1 -> ty_stack
                     // StructCtor(struct_id=ob)
                     oa == 1
                         yes ->
@@ -15910,6 +16535,12 @@ use debug
                             bytes_eq_str data m_st m_ln "result" -> is_res
                             bytes_eq_str data m_st m_ln "sys" -> is_sys
                             bytes_eq_str data m_st m_ln "fs" -> is_fs
+                            bytes_eq_str data m_st m_ln "mem" -> is_mem
+                            bytes_eq_str data mem_st mem_ln "arena_new" -> is_ar_new
+                            bytes_eq_str data mem_st mem_ln "arena_alloc" -> is_ar_alloc
+                            bytes_eq_str data mem_st mem_ln "arena_used" -> is_ar_used
+                            bytes_eq_str data mem_st mem_ln "arena_reset" -> is_ar_reset
+                            bytes_eq_str data mem_st mem_ln "arena_free" -> is_ar_free
                             bytes_eq_str data mem_st mem_ln "show" -> is_show
                             bytes_eq_str data mem_st mem_ln "write" -> is_write
                             bytes_eq_str data mem_st mem_ln "args" -> is_args
@@ -17239,6 +17870,71 @@ use debug
                                     rt_call_id -> collections.add 145 -> rt_call_id
                                     code -> push_u8 80 -> code
                                     ty_stack -> collections.add 53 -> ty_stack
+                                    true -> handled
+
+                            is_mem and is_ar_new
+                                yes ->
+                                    ty_stack -> collections.remove_last -> ty_stack
+                                    code -> push_u8 95 -> code
+                                    code -> push_u8 232 -> code
+                                    code -> collections.count -> cp
+                                    code -> push_u32 0 -> code
+                                    rt_call_pos -> collections.add cp -> rt_call_pos
+                                    rt_call_id -> collections.add 146 -> rt_call_id
+                                    code -> push_u8 80 -> code
+                                    ty_stack -> collections.add 21 -> ty_stack
+                                    true -> handled
+
+                            is_mem and is_ar_alloc
+                                yes ->
+                                    ty_stack -> collections.remove_last -> collections.remove_last -> ty_stack
+                                    code -> push_u8 94 -> push_u8 95 -> code
+                                    code -> push_u8 232 -> code
+                                    code -> collections.count -> cp
+                                    code -> push_u32 0 -> code
+                                    rt_call_pos -> collections.add cp -> rt_call_pos
+                                    rt_call_id -> collections.add 147 -> rt_call_id
+                                    code -> push_u8 80 -> code
+                                    ty_stack -> collections.add 21 -> ty_stack
+                                    true -> handled
+
+                            is_mem and is_ar_used
+                                yes ->
+                                    ty_stack -> collections.remove_last -> ty_stack
+                                    code -> push_u8 95 -> code
+                                    code -> push_u8 232 -> code
+                                    code -> collections.count -> cp
+                                    code -> push_u32 0 -> code
+                                    rt_call_pos -> collections.add cp -> rt_call_pos
+                                    rt_call_id -> collections.add 148 -> rt_call_id
+                                    code -> push_u8 80 -> code
+                                    ty_stack -> collections.add 21 -> ty_stack
+                                    true -> handled
+
+                            is_mem and is_ar_reset
+                                yes ->
+                                    ty_stack -> collections.remove_last -> ty_stack
+                                    code -> push_u8 95 -> code
+                                    code -> push_u8 232 -> code
+                                    code -> collections.count -> cp
+                                    code -> push_u32 0 -> code
+                                    rt_call_pos -> collections.add cp -> rt_call_pos
+                                    rt_call_id -> collections.add 149 -> rt_call_id
+                                    code -> push_u8 80 -> code
+                                    ty_stack -> collections.add 5 -> ty_stack
+                                    true -> handled
+
+                            is_mem and is_ar_free
+                                yes ->
+                                    ty_stack -> collections.remove_last -> ty_stack
+                                    code -> push_u8 95 -> code
+                                    code -> push_u8 232 -> code
+                                    code -> collections.count -> cp
+                                    code -> push_u32 0 -> code
+                                    rt_call_pos -> collections.add cp -> rt_call_pos
+                                    rt_call_id -> collections.add 150 -> rt_call_id
+                                    code -> push_u8 80 -> code
+                                    ty_stack -> collections.add 5 -> ty_stack
                                     true -> handled
 
                             is_fs and is_path_abs
@@ -21838,6 +22534,49 @@ use debug
     rt_offs -> collections.add rt_fs_flush_handle -> rt_offs
     rt_offs -> collections.add rt_fs_close_all -> rt_offs
     rt_offs -> collections.add rt_path_of -> rt_offs
+    // Wave 26 (Phase 8 Step 8.7): conditional nasm-verified rt_arena_* blob (zero bloat when unused)
+    0 -> set ar_blob_emitted
+    0 -> set rt_arena_new
+    0 -> set rt_arena_alloc
+    0 -> set rt_arena_used
+    0 -> set rt_arena_reset
+    0 -> set rt_arena_free
+    0 -> set ar_tbl_fix0
+    0 -> set ar_tbl_fix1
+    list_has_int rt_live 146 -> e_146
+    e_146
+        yes ->
+            1 -> ar_blob_emitted
+            code -> collections.count -> rt_ar_blob
+            [65, 186, 34, 0, 0, 0, 73, 199, 192, 255, 255, 255, 255, 69, 49, 201, 49, 255, 186, 3, 0, 0, 0, 232, 0, 0, 0, 0, 195, 65, 84, 85, 83, 76, 141, 37, 8, 0, 0, 0, 233, 227, 0, 0, 0, 144, 144, 144, 97, 114, 101, 110, 97, 32, 99, 97, 112, 97, 99, 105, 116, 121, 32, 109, 117, 115, 116, 32, 98, 101, 32, 112, 111, 115, 105, 116, 105, 118, 101, 0, 97, 114, 101, 110, 97, 32, 99, 97, 112, 97, 99, 105, 116, 121, 32, 111, 118, 101, 114, 102, 108, 111, 119, 0, 0, 0, 0, 0, 0, 0, 0, 0, 102, 97, 105, 108, 101, 100, 32, 116, 111, 32, 97, 108, 108, 111, 99, 97, 116, 101, 32, 97, 114, 101, 110, 97, 0, 0, 0, 0, 0, 0, 0, 0, 116, 111, 111, 32, 109, 97, 110, 121, 32, 97, 99, 116, 105, 118, 101, 32, 97, 114, 101, 110, 97, 115, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 105, 110, 118, 97, 108, 105, 100, 32, 97, 114, 101, 110, 97, 32, 104, 97, 110, 100, 108, 101, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 97, 114, 101, 110, 97, 32, 97, 108, 108, 111, 99, 32, 115, 105, 122, 101, 32, 110, 101, 103, 97, 116, 105, 118, 101, 0, 0, 0, 0, 0, 0, 0, 97, 114, 101, 110, 97, 32, 111, 117, 116, 32, 111, 102, 32, 99, 97, 112, 97, 99, 105, 116, 121, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 72, 193, 231, 5, 73, 1, 252, 49, 219, 65, 128, 60, 28, 0, 116, 9, 72, 255, 195, 72, 131, 251, 32, 117, 240, 191, 16, 0, 0, 0, 232, 0, 0, 0, 0, 76, 137, 32, 72, 137, 88, 8, 72, 137, 199, 232, 0, 0, 0, 0, 72, 137, 198, 49, 255, 91, 93, 65, 92, 233, 0, 0, 0, 0, 72, 184, 17, 17, 17, 17, 17, 17, 17, 17, 72, 139, 0, 72, 255, 207, 72, 131, 255, 63, 119, 19, 72, 133, 192, 116, 14, 72, 193, 231, 5, 72, 1, 248, 72, 131, 56, 0, 116, 1, 195, 49, 192, 195, 65, 84, 65, 85, 85, 83, 72, 133, 255, 127, 13, 49, 255, 91, 93, 65, 93, 65, 92, 233, 137, 254, 255, 255, 72, 184, 0, 240, 255, 255, 255, 255, 255, 127, 72, 57, 199, 126, 16, 191, 1, 0, 0, 0, 91, 93, 65, 93, 65, 92, 233, 106, 254, 255, 255, 72, 129, 199, 255, 15, 0, 0, 72, 129, 231, 0, 240, 255, 255, 73, 137, 252, 72, 189, 17, 17, 17, 17, 17, 17, 17, 17, 72, 139, 93, 0, 72, 133, 219, 117, 22, 190, 0, 16, 0, 0, 232, 31, 254, 255, 255, 72, 133, 192, 120, 49, 72, 137, 195, 72, 137, 93, 0, 69, 49, 237, 76, 137, 232, 72, 193, 224, 5, 72, 131, 60, 3, 0, 116, 41, 73, 255, 197, 73, 131, 253, 64, 117, 233, 191, 3, 0, 0, 0, 91, 93, 65, 93, 65, 92, 233, 6, 254, 255, 255, 191, 2, 0, 0, 0, 91, 93, 65, 93, 65, 92, 233, 246, 253, 255, 255, 76, 137, 230, 232, 209, 253, 255, 255, 72, 133, 192, 120, 227, 76, 137, 233, 72, 193, 225, 5, 72, 1, 217, 72, 137, 1, 76, 137, 97, 8, 49, 192, 72, 137, 65, 16, 72, 137, 65, 24, 73, 141, 117, 1, 191, 1, 0, 0, 0, 91, 93, 65, 93, 65, 92, 233, 0, 0, 0, 0, 83, 72, 137, 243, 232, 228, 254, 255, 255, 72, 133, 192, 117, 11, 191, 4, 0, 0, 0, 91, 233, 161, 253, 255, 255, 72, 133, 219, 121, 11, 191, 5, 0, 0, 0, 91, 233, 145, 253, 255, 255, 72, 139, 72, 8, 72, 57, 203, 119, 46, 72, 131, 195, 7, 72, 131, 227, 248, 72, 139, 80, 16, 73, 137, 208, 73, 1, 216, 114, 26, 73, 57, 200, 119, 21, 72, 139, 48, 72, 1, 214, 76, 137, 64, 16, 191, 1, 0, 0, 0, 91, 233, 0, 0, 0, 0, 191, 6, 0, 0, 0, 91, 233, 79, 253, 255, 255, 232, 125, 254, 255, 255, 72, 133, 192, 117, 10, 191, 4, 0, 0, 0, 233, 59, 253, 255, 255, 72, 139, 112, 16, 191, 1, 0, 0, 0, 233, 0, 0, 0, 0, 232, 91, 254, 255, 255, 72, 133, 192, 117, 10, 191, 4, 0, 0, 0, 233, 25, 253, 255, 255, 49, 201, 72, 137, 72, 16, 49, 246, 191, 1, 0, 0, 0, 233, 0, 0, 0, 0, 83, 232, 52, 254, 255, 255, 72, 133, 192, 117, 11, 191, 4, 0, 0, 0, 91, 233, 241, 252, 255, 255, 72, 137, 195, 72, 139, 59, 72, 139, 115, 8, 49, 201, 72, 137, 11, 72, 137, 75, 8, 72, 137, 75, 16, 72, 137, 75, 24, 232, 0, 0, 0, 0, 49, 246, 191, 1, 0, 0, 0, 91, 233, 0, 0, 0, 0] -> ar_blob_bytes
+            push_bytes code ar_blob_bytes -> code
+            rt_ar_blob + 380 -> rt_arena_new
+            rt_ar_blob + 611 -> rt_arena_alloc
+            rt_ar_blob + 718 -> rt_arena_used
+            rt_ar_blob + 752 -> rt_arena_reset
+            rt_ar_blob + 790 -> rt_arena_free
+            rt_ar_blob + 338 -> ar_tbl_fix0
+            rt_ar_blob + 454 -> ar_tbl_fix1
+            rt_ar_blob + 303 -> ar_patch_at
+            put_rel32_patch patches ar_patch_at rt_alloc -> patches
+            rt_ar_blob + 318 -> ar_patch_at
+            put_rel32_patch patches ar_patch_at rt_make_err_io -> patches
+            rt_ar_blob + 24 -> ar_patch_at
+            put_rel32_patch patches ar_patch_at rt_quota_mmap -> patches
+            rt_ar_blob + 840 -> ar_patch_at
+            put_rel32_patch patches ar_patch_at rt_munmap -> patches
+            [332, 607, 703, 748, 786, 853] -> ar_r_wrap
+            0 -> set ari
+            loop 6
+                ar_r_wrap -> collections.at ari | 0 -> aro
+                rt_ar_blob + aro -> ar_patch_at
+                put_rel32_patch patches ar_patch_at rt_wrap_tag -> patches
+                ari + 1 -> ari
+    rt_offs -> collections.add rt_arena_new -> rt_offs
+    rt_offs -> collections.add rt_arena_alloc -> rt_offs
+    rt_offs -> collections.add rt_arena_used -> rt_offs
+    rt_offs -> collections.add rt_arena_reset -> rt_offs
+    rt_offs -> collections.add rt_arena_free -> rt_offs
     0 - 1 -> set sh_init_len_fix
     0 - 1 -> set sh_init_bss_fix
     0 - 1 -> set sh_init_tbl_fix
@@ -21946,6 +22685,11 @@ use debug
             336 + sh_slot_count * 16 -> bss_memsz
     bss_memsz -> fh_tbl_bss_off
     bss_memsz + 8 -> bss_memsz
+    0 -> set ar_tbl_bss_off
+    ar_blob_emitted == 1
+        yes ->
+            bss_memsz -> ar_tbl_bss_off
+            bss_memsz + 8 -> bss_memsz
 
     // Reserve exact size of descriptor + struct + ARX tables to compute bss_vaddr before emitting ARX table
     0 -> set est_sh_tbl_bytes
@@ -22275,6 +23019,11 @@ use debug
             put_u64_patch patches fh_tbl_fix1 fh_tbl_slot_va -> patches
             put_u64_patch patches fh_tbl_fix2 fh_tbl_slot_va -> patches
             put_u64_patch patches fh_tbl_fix3 fh_tbl_slot_va -> patches
+    ar_blob_emitted == 1
+        yes ->
+            bss_vaddr + ar_tbl_bss_off -> ar_tbl_slot_va
+            put_u64_patch patches ar_tbl_fix0 ar_tbl_slot_va -> patches
+            put_u64_patch patches ar_tbl_fix1 ar_tbl_slot_va -> patches
     qm1_bss_fix >= 0
         yes ->
             put_u64_patch patches qm1_bss_fix bss_vaddr -> patches

@@ -7254,6 +7254,51 @@ use result
                                                                                                                 all_op_ln -> collections.add line_no -> all_op_ln
                                                                                                                 all_op_col -> collections.add cur_col -> all_op_col
                                                                                                                 true -> md_ok
+                                                                                                        s0_mem_n == "arena_new"
+                                                                                                            yes ->
+                                                                                                                s0_scnt != 2
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err "mem.arena_new expects 1 argument (capacity)"
+                                                                                                                false -> s0_mem_done
+                                                                                                                s0_scnt - 1 -> s0_sargc
+                                                                                                                5 -> s0_base_ty
+                                                                                                                true -> md_ok
+                                                                                                        s0_mem_n == "arena_alloc"
+                                                                                                            yes ->
+                                                                                                                s0_scnt != 3
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err "mem.arena_alloc expects 2 arguments (handle, size)"
+                                                                                                                false -> s0_mem_done
+                                                                                                                s0_scnt - 1 -> s0_sargc
+                                                                                                                5 -> s0_base_ty
+                                                                                                                true -> md_ok
+                                                                                                        s0_mem_n == "arena_used"
+                                                                                                            yes ->
+                                                                                                                s0_scnt != 2
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err "mem.arena_used expects 1 argument (handle)"
+                                                                                                                false -> s0_mem_done
+                                                                                                                s0_scnt - 1 -> s0_sargc
+                                                                                                                5 -> s0_base_ty
+                                                                                                                true -> md_ok
+                                                                                                        s0_mem_n == "arena_reset"
+                                                                                                            yes ->
+                                                                                                                s0_scnt != 2
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err "mem.arena_reset expects 1 argument (handle)"
+                                                                                                                false -> s0_mem_done
+                                                                                                                s0_scnt - 1 -> s0_sargc
+                                                                                                                5 -> s0_base_ty
+                                                                                                                true -> md_ok
+                                                                                                        s0_mem_n == "arena_free"
+                                                                                                            yes ->
+                                                                                                                s0_scnt != 2
+                                                                                                                    yes ->
+                                                                                                                        line_no -> line_err "mem.arena_free expects 1 argument (handle)"
+                                                                                                                false -> s0_mem_done
+                                                                                                                s0_scnt - 1 -> s0_sargc
+                                                                                                                5 -> s0_base_ty
+                                                                                                                true -> md_ok
                                                                                                         md_ok == false
                                                                                                             yes ->
                                                                                                                 line_no -> line_err2 "unknown mem function: " s0_mem_n

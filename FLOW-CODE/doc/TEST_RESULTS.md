@@ -11,6 +11,41 @@ Canonical log for active verification runs, conformance checks, and memory measu
 
 ## Active Verification Runs
 
+### 2026-12-22 — Wave 26: Phase 7D.2 Dynamic Intrinsics, Phase 8 Step 8.5 Leaf Inlining & Step 8.7 Arena Allocator
+
+- **Phase 7D.2 (`compiler_fc/flow_freestanding.flow`, `68,729` B, SHA-256 `51d1f0a5b62df95eab4979d09d420f537d08caae92c2c43072742afab7b55ddb`):**
+  - Added 9 dynamic intrinsics: `cpu.lgdt_reg`, `cpu.lidt_reg`, `cpu.sgdt_reg`, `cpu.sidt_reg`, `cpu.invlpg_reg` (all 16 GPRs incl. `r12`/`rsp` SIB `0x24` and `r13`/`rbp` disp8 `0x00`), `cpu.rdmsr_reg`, `cpu.wrmsr_reg`, `cpu.iretq_frame`, and bounds/overflow-checked `ptr.add_checked`.
+  - `examples/kernel/hw_intrinsics_test.flow`: ELF64 **`4,736` B**, flat **`640` B**, `0` syscalls, verified via `objdump -D`.
+  - Live QEMU `7.2.22`: `kcap_test.flow` (`6,032` B) → `FloworkOS`, `IDT_OK`, `PMM_OK`, `PAGING_OK`, `SCHED_OK`, `KCAP_OK`, `KERNEL_L5_OK`; EDK2 OVMF `uefi_hello.flow` (`1,024` B) → `FloworkOS`.
+- **Phase 8 Step 8.5 & Step 8.7 (`compiler_fc/main.flow`, `compiler_fc/native_x64.flow`):**
+  - **Step 8.5 (small-function leaf inlining):** pre-scan marks pure int/bool leaf functions (`2 <= ops <= 16`, `lc <= 8`, `pc <= 6`, non-turbo/non-shield/non-ct, ops `{1, 2, 3, 8, 9}` ending in `16` with trailing `17` trimmed); caller reserves 8 scratch slots only when an inlineable call exists (zero bloat otherwise); lookahead peephole fuses `Const`/`LoadLocal` + `Add`/`Sub`/`Mul` and elides trailing `StoreLocal+LoadLocal`; preserves `jo rt_overflow`, `rt_div_zero`, and `i64::MIN / -1` traps (verified exit `1` on overflow).
+  - **Step 8.7 (opt-in Arena / Region Allocator):** `mem.arena_new`, `mem.arena_alloc`, `mem.arena_used`, `mem.arena_reset`, `mem.arena_free` via `nasm 2.16.01`-verified conditional `rt_arena_blob` (`857` B, 64 slots, 8-byte alignment, lazy 4 KiB table, `0` raw syscall bytes, zero bloat when unused). Backed by `rt_quota_mmap` / `rt_munmap` (`FLOW_MAX_MEM_MB=1` quota test exited **`99`** with `runtime error: memory quota exceeded`).
+  - `python3 FLOW-CODE/scripts/gen-flowc.py` → `1,890,690` B (`217` compiler functions).
+  - 3-stage self-hosting fixed-point rebuild: `stage1 = 1,197,481 → 1,203,289`, `stage2 = stage3 = 1,202,371` B (`cmp` **byte-identical**, SHA-256 `8b1d16bd122d9a333ef0cee613f97437bbb8e581fff6fc6eb7978ae13a8588a6`); total `bin/` = **`1,587,887` B**.
+  - `FLOW-CODE/examples/phase2/61-wave26-arena-inline.flow` (`9,103` B): `arena_new=true:1`, `alloc=16:40:16`, `reset=true:0:true`, `errs=true:true:true:true:true:true`, `sum=25150`, `pos=true:false`, `neg=-7`, `WAVE26_OK`.
+  - Zero-bloat `hello`: Wave 25 `1,808` B vs Wave 26 **`1,808` B**.
+- **Leaf-Call A/B Microbenchmark (`@mix` 2,000,000×, output `6000015000000`, 9 runs):**
+
+| Build | Binary (B) | Median (ms) | Min (ms) | Speedup |
+|---|---:|---:|---:|---|
+| Wave 25 (non-inlined) | `2,504` | `22.48` | `21.46` | baseline |
+| Wave 26 (inlined + peephole-fused) | `2,559` | **`16.09`** | **`15.30`** | **`-28.4%` (`1.40×`)** |
+
+- **Benchmark Wave 26 (`sh FLOW-CODE/scripts/bench.sh`, exact outputs verified, zero-bloat byte parity):**
+
+| Workload | Compile (ms) | Size (B) | Med (ms) | Mean (ms) | RSS (KiB) | Stdout |
+|---|---:|---:|---:|---:|---:|---|
+| `int_sum` | `6.92` | `4,501` | `20.35` | `20.40` | `11,640` | `12500002500000` |
+| `mix_loop` | `7.60` | `4,612` | `26.71` | `26.70` | `11,640` | `-2960081089534895615` |
+| `str_churn` | `12.28` | `4,778` | `87.90` | `89.73` | `13,172` | `item_199999` |
+| `struct_scan` | `7.43` | `4,748` | `48.01` | `51.42` | `11,844` | `249999500000` |
+| `list_build` | `9.69` | `5,317` | `19.84` | `19.11` | `11,640` | `100000` |
+
+- **Full Regression Suite (after installing Wave 26 `flowc` & `flow_freestanding`):**
+  - `env -i PATH=/usr/bin:/bin sh FLOW-CODE/scripts/verify.sh` → **`12/12` PASS** (Phase 1 `11/11`, Phase 2 `60/60`, Phase 3 `out=27`, `GC 400k` `rc=0 maxrss_kb=12860`, fixed-point byte-identical `1,202,371` B, W^X `8/8 OK`, SHA256SUMS `8/8 OK`).
+  - `python3 FLOW-CODE/scripts/conformance.py` → **`FLOWCODE_CONFORMANCE=PASS`** (`72/72`, `GC_LARGE_256K=OK maxrss_kb=14060`, `SUPPORTED_158_CONFORMANCE=OK covered=158/158`, `FEATURE_MATRIX total=221 supported=158 partial=0 deferred=63`).
+  - `python3 FLOW-CODE/scripts/fuzz_smoke.py` → **`FUZZ_SMOKE total=220 crashes=0 FUZZ_SMOKE=PASS`**.
+
 ### 2026-12-22 — Wave 24: `slint-viewer 1.19.1` Install & Phase 4.4 / Phase 5.8 Rendering Check
 
 - **Environment (`doc/REQUIREMENT.md` updated):** installed `slint-viewer 1.19.1` (`$HOME/.local/slint/slint-viewer/`, wrapper `$HOME/.local/bin/slint-viewer`) with Debian bookworm runtime libraries (`libinput10 1.22.1-1+deb12u1`, `libevdev2 1.13.4+dfsg-1`, `libmtdev1 1.1.6-1`, `libwacom9 2.6.0-1`, `libgudev-1.0-0 237-2`) in `$HOME/.local/deps/usr/lib/x86_64-linux-gnu/`. `ldd` reports zero missing libraries; `slint-viewer --version` prints `slint-viewer 1.19.1`.

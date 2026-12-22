@@ -551,6 +551,122 @@ use debug
     code -> push_u8 15 -> push_u8 1 -> push_u8 63 -> code
     code -> back
 
+// Emit x86-64 register-indirect 0F 01 /ext [reg] (sgdt=0, sidt=1, lgdt=2, lidt=3, invlpg=7)
+@emit_cpu_dt_reg code0:list<int> op_ext:int reg_name:string
+    code0 -> set code
+    reg_name -> text.trim -> r
+    0 - 1 -> set rnum
+    0 -> set rex_b
+    r == "rax"
+        yes ->
+            0 -> rnum
+    r == "rcx"
+        yes ->
+            1 -> rnum
+    r == "rdx"
+        yes ->
+            2 -> rnum
+    r == "rbx"
+        yes ->
+            3 -> rnum
+    r == "rsp"
+        yes ->
+            4 -> rnum
+    r == "rbp"
+        yes ->
+            5 -> rnum
+    r == "rsi"
+        yes ->
+            6 -> rnum
+    r == "rdi"
+        yes ->
+            7 -> rnum
+    r == "r8"
+        yes ->
+            0 -> rnum
+            1 -> rex_b
+    r == "r9"
+        yes ->
+            1 -> rnum
+            1 -> rex_b
+    r == "r10"
+        yes ->
+            2 -> rnum
+            1 -> rex_b
+    r == "r11"
+        yes ->
+            3 -> rnum
+            1 -> rex_b
+    r == "r12"
+        yes ->
+            4 -> rnum
+            1 -> rex_b
+    r == "r13"
+        yes ->
+            5 -> rnum
+            1 -> rex_b
+    r == "r14"
+        yes ->
+            6 -> rnum
+            1 -> rex_b
+    r == "r15"
+        yes ->
+            7 -> rnum
+            1 -> rex_b
+    rnum < 0
+        yes ->
+            "unsupported register for descriptor/invlpg intrinsic: " -> text.append r -> debug.fail
+    rex_b == 1
+        yes ->
+            code -> push_u8 65 -> code
+    code -> push_u8 15 -> push_u8 1 -> code
+    rnum == 4
+        yes ->
+            op_ext * 8 + 4 -> modrm
+            code -> push_u8 modrm -> push_u8 36 -> code
+            code -> back
+    rnum == 5
+        yes ->
+            64 + op_ext * 8 + 5 -> modrm
+            code -> push_u8 modrm -> push_u8 0 -> code
+            code -> back
+    op_ext * 8 + rnum -> modrm
+    code -> push_u8 modrm -> code
+    code -> back
+
+// Emit x86-64 iretq stack frame: push ss, rsp, rflags, cs, rip (top of stack = rip)
+@emit_cpu_iretq_frame code0:list<int> rip_v:int cs_v:int rflags_v:int rsp_v:int ss_v:int
+    code0 -> set code
+    code -> push_u8 72 -> push_u8 184 -> push_u64 ss_v -> push_u8 80 -> code
+    code -> push_u8 72 -> push_u8 184 -> push_u64 rsp_v -> push_u8 80 -> code
+    code -> push_u8 72 -> push_u8 184 -> push_u64 rflags_v -> push_u8 80 -> code
+    code -> push_u8 72 -> push_u8 184 -> push_u64 cs_v -> push_u8 80 -> code
+    code -> push_u8 72 -> push_u8 184 -> push_u64 rip_v -> push_u8 80 -> code
+    code -> back
+
+// Emit x86-64 bounds/overflow-checked pointer arithmetic into rax:
+//   off = index * stride (unsigned; jo -> ud2)
+//   cmp off, limit_bytes (jae -> ud2)
+//   rax = base + off (unsigned; jb -> ud2)
+@emit_ptr_add_checked code0:list<int> base_v:int idx_v:int stride_v:int limit_v:int
+    code0 -> set code
+    // movabs rax, idx_v; movabs rcx, stride_v; mul rcx; jo +32 (trap)
+    code -> push_u8 72 -> push_u8 184 -> push_u64 idx_v -> code
+    code -> push_u8 72 -> push_u8 185 -> push_u64 stride_v -> code
+    code -> push_u8 72 -> push_u8 247 -> push_u8 225 -> code
+    code -> push_u8 112 -> push_u8 32 -> code
+    // movabs rcx, limit_v; cmp rax, rcx; jae +17 (trap)
+    code -> push_u8 72 -> push_u8 185 -> push_u64 limit_v -> code
+    code -> push_u8 72 -> push_u8 57 -> push_u8 200 -> code
+    code -> push_u8 115 -> push_u8 17 -> code
+    // movabs rcx, base_v; add rax, rcx; jb +2 (trap); jmp +2 (ok); ud2
+    code -> push_u8 72 -> push_u8 185 -> push_u64 base_v -> code
+    code -> push_u8 72 -> push_u8 1 -> push_u8 200 -> code
+    code -> push_u8 114 -> push_u8 2 -> code
+    code -> push_u8 235 -> push_u8 2 -> code
+    code -> push_u8 15 -> push_u8 11 -> code
+    code -> back
+
 // Emit x86-64 64-bit IDT setup (256 entries at 0x107000, IDTR at 0x108000):
 // installs #DE (0), #BP (3, prints "IDT_OK\n" and returns via iretq), #GP (13), #PF (14),
 // loads IDTR via lidt, and triggers `int 3` selftest (230 B, 0 syscall bytes).
@@ -1001,6 +1117,77 @@ use debug
             yes ->
                 // iretq (48 CF)
                 kbody -> push_u8 72 -> push_u8 207 -> kbody
+                true -> handled
+        line == "cpu.rdmsr_reg"
+            yes ->
+                // rdmsr (0F 32) using dynamic ecx -> edx:eax
+                kbody -> push_u8 15 -> push_u8 50 -> kbody
+                true -> handled
+        line == "cpu.wrmsr_reg"
+            yes ->
+                // wrmsr (0F 30) using dynamic ecx, edx:eax
+                kbody -> push_u8 15 -> push_u8 48 -> kbody
+                true -> handled
+        line -> text.starts_with "cpu.lgdt_reg " -> is_lgdt_r
+        is_lgdt_r
+            yes ->
+                line -> text.replace "cpu.lgdt_reg " "" -> rname
+                kbody -> emit_cpu_dt_reg 2 rname -> kbody
+                true -> handled
+        line -> text.starts_with "cpu.lidt_reg " -> is_lidt_r
+        is_lidt_r
+            yes ->
+                line -> text.replace "cpu.lidt_reg " "" -> rname
+                kbody -> emit_cpu_dt_reg 3 rname -> kbody
+                true -> handled
+        line -> text.starts_with "cpu.sgdt_reg " -> is_sgdt_r
+        is_sgdt_r
+            yes ->
+                line -> text.replace "cpu.sgdt_reg " "" -> rname
+                kbody -> emit_cpu_dt_reg 0 rname -> kbody
+                true -> handled
+        line -> text.starts_with "cpu.sidt_reg " -> is_sidt_r
+        is_sidt_r
+            yes ->
+                line -> text.replace "cpu.sidt_reg " "" -> rname
+                kbody -> emit_cpu_dt_reg 1 rname -> kbody
+                true -> handled
+        line -> text.starts_with "cpu.invlpg_reg " -> is_inv_r
+        is_inv_r
+            yes ->
+                line -> text.replace "cpu.invlpg_reg " "" -> rname
+                kbody -> emit_cpu_dt_reg 7 rname -> kbody
+                true -> handled
+        line -> text.starts_with "cpu.iretq_frame " -> is_iqf
+        is_iqf
+            yes ->
+                line -> text.replace "cpu.iretq_frame " "" -> text.trim -> rest_t
+                rest_t -> text.split " " -> parts
+                parts -> collections.count -> pcnt
+                pcnt != 5
+                    yes ->
+                        "cpu.iretq_frame requires <rip> <cs> <rflags> <rsp> <ss>" -> debug.fail
+                parts -> collections.at 0 | "" -> parse_uint -> f_rip
+                parts -> collections.at 1 | "" -> parse_uint -> f_cs
+                parts -> collections.at 2 | "" -> parse_uint -> f_rfl
+                parts -> collections.at 3 | "" -> parse_uint -> f_rsp
+                parts -> collections.at 4 | "" -> parse_uint -> f_ss
+                kbody -> emit_cpu_iretq_frame f_rip f_cs f_rfl f_rsp f_ss -> kbody
+                true -> handled
+        line -> text.starts_with "ptr.add_checked " -> is_pac
+        is_pac
+            yes ->
+                line -> text.replace "ptr.add_checked " "" -> text.trim -> rest_t
+                rest_t -> text.split " " -> parts
+                parts -> collections.count -> pcnt
+                pcnt != 4
+                    yes ->
+                        "ptr.add_checked requires <base> <index> <stride> <limit_bytes>" -> debug.fail
+                parts -> collections.at 0 | "" -> parse_uint -> p_base
+                parts -> collections.at 1 | "" -> parse_uint -> p_idx
+                parts -> collections.at 2 | "" -> parse_uint -> p_stride
+                parts -> collections.at 3 | "" -> parse_uint -> p_lim
+                kbody -> emit_ptr_add_checked p_base p_idx p_stride p_lim -> kbody
                 true -> handled
         line -> text.starts_with "cpu.lgdt " -> is_lgdt
         is_lgdt

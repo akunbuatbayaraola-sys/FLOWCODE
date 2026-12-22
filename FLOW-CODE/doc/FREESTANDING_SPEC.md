@@ -25,9 +25,10 @@ Implemented and `nasm 2.16.01`-verified in `compiler_fc/flow_freestanding.flow`:
 - **Port I/O:** `port.in_u8`, `port.in_u16`, `port.in_u32`, `port.out_u8` (byte or string literal), `port.out_u16`, `port.out_u32`.
 - **Volatile MMIO:** `mmio.read_u8`, `mmio.read_u16`, `mmio.read_u32`, `mmio.read_u64`, `mmio.write_u8`, `mmio.write_u16`, `mmio.write_u32`, `mmio.write_u64`, `mmio.write_vga`.
 - **x86-64 control, barrier & cache intrinsics:** `cpu.cli`, `cpu.sti`, `cpu.nop`, `cpu.pause`, `cpu.hlt`, `cpu.ret`, `cpu.rdtsc`, `cpu.cpuid`, `cpu.cr2_read`, `cpu.cr3_read`, `cpu.cr3_write`, `cpu.cr4_read`, `cpu.lgdt <addr>`, `cpu.lidt <addr>`, `cpu.iretq`, `cpu.mfence`, `cpu.lfence`, `cpu.sfence`, `cpu.wbinvd`, `cpu.swapgs`, `cpu.sysretq`, `cpu.rdmsr <id>`, `cpu.wrmsr <id>`, `cpu.invlpg <addr>`.
+- **Dynamic register-passed & checked pointer intrinsics (Wave 26):** `cpu.lgdt_reg`, `cpu.lidt_reg`, `cpu.sgdt_reg`, `cpu.sidt_reg`, `cpu.invlpg_reg` (all 16 GPRs incl. `r12`/`rsp` SIB and `r13`/`rbp` disp8), `cpu.rdmsr_reg`, `cpu.wrmsr_reg`, `cpu.iretq_frame`, and bounds/overflow-checked `ptr.add_checked` (traps with `ud2` on multiply overflow, out-of-bounds index, or address wrap).
 - **Self-test kernel subsystems (L1–L5):** `idt.selftest`, `pmm.selftest`, `paging.selftest`, `sched.selftest`, `kcap.selftest`.
 
-Residual work (**Step 7D.2**): typed pointer arithmetic, dynamic `lidt`/`iretq` value-passing intrinsics, full ring-3 preemption, and bare-metal hardware drivers.
+Residual work (**Step 7D.2**): full ring-3 preemption and bare-metal hardware drivers.
 
 ## 4. Bare-Metal Output Formats
 
