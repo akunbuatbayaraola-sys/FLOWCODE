@@ -1,6 +1,6 @@
 # FlowCode Roadmap (Open Work Only)
 
-This document lists **only open `[ ]` items**. Completed milestones — including the self-hosted native toolchain (`flow`, `flowc`, `flow_fmt`, `flow_test`, `flow_debug`, `flow_lsp`, `flow_pkg`, `flow_freestanding`), conservative mark-sweep GC, Wave 10 hardening, Phase 4.4 & 5.8 Slint headless rendering (`slint-viewer 1.19.1`), Phase 9.5/9.6, Phase 10 IP Shield core, Batch B1 (closing all 5 `PARTIAL` entries), Batch B3 (file handles & `Path`), Batch B4a (`const`, `alias`, `fmt.write`/`fmt.format`, `comptime.*`), and **158 `Supported` inventory entries** — live in **[DONE.md](./DONE.md)**.
+This document lists **only open `[ ]` items**. Completed milestones — including the self-hosted native toolchain (`flow`, `flowc`, `flow_fmt`, `flow_test`, `flow_debug`, `flow_lsp`, `flow_pkg`, `flow_freestanding`), conservative mark-sweep GC, Wave 10 hardening, Phase 4.4 & 5.8 Slint headless rendering (`slint-viewer 1.19.1`), Phase 9.5/9.6, Phase 10 IP Shield core, Batch B1 (closing all 5 `PARTIAL` entries), Batch B3 (file handles & `Path`), Batch B4a (`const`, `alias`, `fmt.write`/`fmt.format`, `comptime.*`), Batch B4b (`impl`, `trait`, `mod`, `self::`/`super::`/`crate::` module paths, `matches`), and **163 `Supported` inventory entries** — live in **[DONE.md](./DONE.md)**.
 
 - Verification & memory log: **[TEST_RESULTS.md](./TEST_RESULTS.md)**
 - Canonical 221-entry matrix: **[FEATURE_MATRIX.md](./FEATURE_MATRIX.md)**
@@ -13,7 +13,7 @@ This document lists **only open `[ ]` items**. Completed milestones — includin
 
 ## Primary Priorities
 
-1. **Close the 63 remaining inventory entries** (`0 PARTIAL` + `63 DEFERRED`) according to language, runtime, and OS priorities.
+1. **Close the 58 remaining inventory entries** (`0 PARTIAL` + `58 DEFERRED`) according to language, runtime, and OS priorities.
 2. **Complete open items in Phases 5, 6, 7D, and 8** (Phases 4, 9, and 10 are complete and archived in [DONE.md](./DONE.md)).
 3. **Advance Phase 8 (Native Backend Optimization)** to push runtime throughput, stack efficiency, and low-pause allocation toward top-tier systems performance while keeping binaries tiny and compile times fast.
 
@@ -83,9 +83,9 @@ Goal: preserve FlowCode's **tiny static binaries**, **fast cold startup**, and *
 
 ---
 
-## 63 Remaining Inventory Entries (`0 PARTIAL` · `63 DEFERRED`)
+## 58 Remaining Inventory Entries (`0 PARTIAL` · `58 DEFERRED`)
 
-Paired 1:1 with the **158 completed entries** in [DONE.md](./DONE.md) (`158 + 63 = 221` unique sequential IDs, synchronized with [FEATURE_MATRIX.md](./FEATURE_MATRIX.md)).
+Paired 1:1 with the **163 completed entries** in [DONE.md](./DONE.md) (`163 + 58 = 221` unique sequential IDs, synchronized with [FEATURE_MATRIX.md](./FEATURE_MATRIX.md)).
 
 ### Mandatory Execution Order & File Mapping (Prevent Wrong Assumptions)
 
@@ -93,25 +93,20 @@ Do **not** implement entries out of dependency order. Always follow these 5 rema
 
 | Batch | Entry IDs | Target Area | Implementation Prerequisite |
 |---|---|---|---|
-| **B4 — Language Core v2+** | `005`, `016`, `017`, `019`, `020`, `023`, `025`, `043` | Statics, methods/traits, modules, closures, pattern `is` *(B4a `004`, `018`, `034`, `045–047` completed in Wave 25)* | Tuples/methods/traits before closures; keep v1 `.flowc` backward-compatible |
+| **B4 — Language Core v2+** | `005`, `019`, `025` | Statics, generic bounds, move closures *(B4a `004`, `018`, `034`, `045–047` completed in Wave 25; B4b `016`, `017`, `020`, `023`, `043` completed in Wave 28)* | Keep v1 `.flowc` backward-compatible |
 | **B5 — Collections & Iterators** | `106`, `107`, `111`, `112` | `enumerate`, `zip`, `peek`, `collect` | Depends on **B4** tuple/pair & iterator cursor contract |
 | **B6 — Memory, Traits & Attrs** | `091`, `101`, `131`, `148`, `152–160`, `191–195`, `197`, `199`, `202`, `203` | Refs/borrows, `Drop`, `Rc`/`Arc`, operators, target/ABI attributes | Keep Safe Core GC intact unless explicit ownership mode is locked |
 | **B7 — Concurrency & Networking** | `162–173`, `182–184` | Threads/channels/sync + TCP/UDP sockets | Align scheduler & cancellation with **Phase 9** worker lanes & timeouts |
 | **B8 — FFI, Raw & Fatal Recovery** | `026–030`, `211–220` | `async`, FFI syntax, C strings, raw pointers (`unsafe`/kernel), `catch_fatal` | Keep raw memory strictly outside Safe Core (confined to `@kernel`/`unsafe`) |
 
 - [ ] `DEFERRED` 005 — Declare global variables with fixed static memory address (deferred: fixed-address ABI and cross-target lifetime conflict with portable runtime values)
-- [ ] `DEFERRED` 016 — Implement methods or behavior contracts on custom types (deferred: no method lookup/receiver or impl coherence semantics)
-- [ ] `DEFERRED` 017 — Define shared behavior contracts (deferred: trait/interface identity, bounds, and dispatch model unspecified)
 - [ ] `DEFERRED` 019 — Express generic type bounds cleanly (deferred: v1 supports built-in generics only; user generic declarations/bounds unspecified)
-- [ ] `DEFERRED` 020 — Declare inline modules (deferred: v1 modules are file-based via `use`; inline module trees/visibility unspecified)
-- [ ] `DEFERRED` 023 — Qualify root, parent, or current module paths (deferred: flat file-based module imports without module-tree qualifiers)
 - [ ] `DEFERRED` 025 — Force anonymous functions (closures) to capture outer bindings by move (deferred: function values, capture, and ownership semantics absent)
 - [ ] `DEFERRED` 026 — Take references inside pattern matching (deferred: pattern ref-binding contract unavailable)
 - [ ] `DEFERRED` 027 — Permit unchecked low-level memory operations (deferred: raw memory is excluded from safe core)
 - [ ] `DEFERRED` 028 — Define and await asynchronous functions (deferred: scheduler/future/cancellation semantics absent)
 - [ ] `DEFERRED` 029 — Call foreign language code via FFI (e.g., C) (deferred: FFI ABI and host capability boundary not yet exposed in language syntax)
 - [ ] `DEFERRED` 030 — Mark behavior objects for dynamic dispatch (deferred: trait-object/dynamic dispatch model absent)
-- [ ] `DEFERRED` 043 — Test whether a value matches a pattern returning `bool` (deferred: depends on pattern grammar and pattern equality rules)
 - [ ] `DEFERRED` 091 — Take immutable or mutable references to values (deferred: runtime lacks reference types and lifetime tracking)
 - [ ] `DEFERRED` 101 — Borrow, mutably borrow, or move collection elements (deferred: borrow checker, move rules, and borrow lifetimes unspecified)
 - [ ] `DEFERRED` 106 — Enumerate elements with index pairs `(0, a), (1, b), ...` (deferred: no tuple/pair type in v1)

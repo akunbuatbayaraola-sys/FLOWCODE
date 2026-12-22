@@ -1313,6 +1313,166 @@ use result
             "/" -> back
     out -> back
 
+// Wave 28 (#023): resolve parent directory and normalize self::/super::/parent::/crate::/root:: module paths
+
+
+@b4b_path_norm p:string
+    p -> text.split "/" -> parts
+    empty_strs -> set stack
+    p -> text.starts_with "/" -> is_abs
+    parts -> loop seg
+        seg -> text.is_empty -> se
+        se
+            yes ->
+                next
+        seg == "."
+            yes ->
+                next
+        seg == ".."
+            yes ->
+                stack -> collections.count -> sc
+                sc > 0
+                    yes ->
+                        stack -> collections.remove_last -> stack
+                next
+        stack -> collections.add seg -> stack
+    "" -> set out
+    is_abs
+        yes ->
+            "/" -> out
+    0 -> set i
+    stack -> collections.count -> n
+    loop n
+        i > 0
+            yes ->
+                out -> text.append "/" -> out
+        stack -> collections.at i | "" -> s
+        out -> text.append s -> out
+        i + 1 -> i
+    out -> text.is_empty -> oe
+    oe
+        yes ->
+            "." -> back
+    out -> back
+
+
+@b4b_resolve_use_path u_raw:string base_dir:string root_dir:string
+    base_dir -> b4b_path_norm -> nb
+    root_dir -> b4b_path_norm -> nr
+    "" -> set start_dir
+    "" -> set rest
+    false -> set had_qual
+    u_raw -> text.starts_with "self::" -> q_self
+    q_self
+        yes ->
+            nb -> start_dir
+            u_raw -> text.byte_length -> ul
+            u_raw -> b4_substr 6 ul -> rest
+            true -> had_qual
+    had_qual == false
+        yes ->
+            u_raw -> text.starts_with "super::" -> q_sup
+            q_sup
+                yes ->
+                    nb -> dir_of_path -> start_dir
+                    u_raw -> text.byte_length -> ul
+                    u_raw -> b4_substr 7 ul -> rest
+                    true -> had_qual
+    had_qual == false
+        yes ->
+            u_raw -> text.starts_with "parent::" -> q_par
+            q_par
+                yes ->
+                    nb -> dir_of_path -> start_dir
+                    u_raw -> text.byte_length -> ul
+                    u_raw -> b4_substr 8 ul -> rest
+                    true -> had_qual
+    had_qual == false
+        yes ->
+            u_raw -> text.starts_with "crate::" -> q_cr
+            q_cr
+                yes ->
+                    nr -> start_dir
+                    u_raw -> text.byte_length -> ul
+                    u_raw -> b4_substr 7 ul -> rest
+                    true -> had_qual
+    had_qual == false
+        yes ->
+            u_raw -> text.starts_with "root::" -> q_rt
+            q_rt
+                yes ->
+                    nr -> start_dir
+                    u_raw -> text.byte_length -> ul
+                    u_raw -> b4_substr 6 ul -> rest
+                    true -> had_qual
+    had_qual == false
+        yes ->
+            nb -> start_dir
+            u_raw -> rest
+    rest -> text.is_empty -> re
+    re
+        yes ->
+            "empty module path: " -> text.append u_raw -> debug.fail
+    rest -> text.contains ".." -> has_dd
+    has_dd
+        yes ->
+            "module path traversal rejected: " -> text.append u_raw -> debug.fail
+    rest -> text.starts_with "/" -> abs_r
+    abs_r
+        yes ->
+            "absolute module path rejected: " -> text.append u_raw -> debug.fail
+    // Handle chained super:: / parent:: prefixes after the first qualifier
+    loop true
+        rest -> text.starts_with "super::" -> cs1
+        cs1
+            yes ->
+                start_dir -> dir_of_path -> start_dir
+                rest -> text.byte_length -> rl
+                rest -> b4_substr 7 rl -> rest
+                next
+        rest -> text.starts_with "parent::" -> cp1
+        cp1
+            yes ->
+                start_dir -> dir_of_path -> start_dir
+                rest -> text.byte_length -> rl
+                rest -> b4_substr 8 rl -> rest
+                next
+        stop
+    rest -> text.replace "::" "/" -> rel
+    rel -> text.is_empty -> rele
+    rele
+        yes ->
+            "invalid module path: " -> text.append u_raw -> debug.fail
+    start_dir == "."
+        yes ->
+            rel -> text.append ".flow" -> joined
+        no ->
+            start_dir -> text.append "/" -> text.append rel -> text.append ".flow" -> joined
+    joined -> b4b_path_norm -> resolved
+    // Reject escaping above root_dir when root_dir is a specific directory (not ".")
+    nr != "."
+        yes ->
+            nr -> text.append "/" -> nr_pfx
+            resolved -> text.starts_with nr_pfx -> in_root
+            in_root == false
+                yes ->
+                    "module path escapes project root: " -> text.append u_raw -> debug.fail
+    resolved -> back
+
+
+@b4b_default_mod_alias u_raw:string
+    u_raw -> text.split "::" -> segs
+    segs -> collections.count -> sc
+    sc <= 0
+        yes ->
+            u_raw -> back
+    sc - 1 -> last_i
+    segs -> collections.at last_i | u_raw -> last_s
+    last_s -> text.split "/" -> pparts
+    pparts -> collections.count -> pc
+    pc - 1 -> pi
+    pparts -> collections.at pi | last_s -> back
+
 
 @rewrite_dotted_aliases line:string alias_keys:list<string> alias_vals:list<string>
     alias_keys -> collections.count -> acnt
@@ -1562,6 +1722,11 @@ use result
 
 
 @load_module_recursive path:string depth:int visited:map<string, int>
+    path -> dir_of_path -> rdir
+    path -> load_module_recursive_r depth visited rdir -> back
+
+
+@load_module_recursive_r path:string depth:int visited:map<string, int> root_dir:string
     depth > 32
         yes ->
             "module import depth exceeded" -> debug.fail
@@ -1608,6 +1773,10 @@ use result
                 u_toks -> collections.count -> u_cnt
                 u_toks -> collections.at 1 | "" -> u_name
                 u_name -> set u_alias
+                u_name -> text.contains "::" -> u_has_qual
+                u_has_qual
+                    yes ->
+                        u_name -> b4b_default_mod_alias -> u_alias
                 u_cnt >= 4
                     yes ->
                         u_toks -> collections.at 2 | "" -> u_kw
@@ -1623,15 +1792,15 @@ use result
                                 alias_vals -> collections.add u_name -> alias_vals
                         body_lines -> collections.add tl -> body_lines
                         next
-                // Local module import: `<base_dir>/<u_name>.flow`
-                base_dir -> text.append "/" -> text.append u_name -> text.append ".flow" -> mpath
+                // Local module import (supports Wave 28 #023 self::/super::/parent::/crate::/root::)
+                u_name -> b4b_resolve_use_path base_dir root_dir -> mpath
                 visited -> collections.contains_key mpath -> already
                 already
                     yes ->
                         "circular module import: " -> text.append mpath -> debug.fail
                 visited -> collections.put mpath 1 -> visited_next
                 depth + 1 -> ndepth
-                mpath -> load_module_recursive ndepth visited_next -> msrc
+                mpath -> load_module_recursive_r ndepth visited_next root_dir -> msrc
                 mod_idx -> convert.to_str -> mid_s
                 "__m" -> text.append mid_s -> text.append "_" -> mprefix
                 mod_idx + 1 -> mod_idx
@@ -2843,12 +3012,473 @@ use result
             "" -> back
     s -> b4_substr st slen -> back
 
+// Wave 28 Batch B4b: inline `mod` (#020), `impl <Type>` (#016), and `trait` / `impl <Trait> for <Type>` (#017)
+
+
+@b4b_strip_n_spaces s:string n:int
+    n <= 0
+        yes ->
+            s -> back
+    s -> text.split "" -> chs
+    chs -> collections.count -> cl
+    0 -> set i
+    loop n
+        i >= cl
+            yes ->
+                stop
+        chs -> collections.at i | "" -> ch
+        ch == " "
+            yes ->
+                i + 1 -> i
+            no ->
+                stop
+    s -> b4_substr i cl -> back
+
+
+@b4b_join_prefix stack:list<string> sep:string
+    "" -> set out
+    0 -> set i
+    stack -> collections.count -> n
+    loop n
+        i > 0
+            yes ->
+                out -> text.append sep -> out
+        stack -> collections.at i | "" -> seg
+        out -> text.append seg -> out
+        i + 1 -> i
+    out -> back
+
+
+@b4b_check_trait_impl trait_name:string type_name:string ln:int trait_req_names:map<string, string> trait_req_arity:map<string, int> impl_seen:map<string, int> impl_arity:map<string, int>
+    trait_req_names -> collections.get_or trait_name "" -> req_csv
+    req_csv -> text.is_empty -> re
+    re
+        yes ->
+            "" -> back
+    req_csv -> text.split "," -> reqs
+    reqs -> loop rm
+        rm -> text.is_empty -> rme
+        rme
+            yes ->
+                next
+        impl_seen -> collections.contains_key rm -> has_m
+        has_m == false
+            yes ->
+                ln -> line_err2 "impl missing required trait method: " rm
+        trait_name -> text.append ":" -> text.append rm -> tk
+        trait_req_arity -> collections.get_or tk 0 -> exp_a
+        impl_arity -> collections.get_or rm 0 -> act_a
+        act_a != exp_a
+            yes ->
+                ln -> line_err2 "trait method arity mismatch for: " rm
+    "" -> back
+
+
+@b4b_preprocess source:string
+    source -> text.split "\n" -> rlines
+    false -> set h_any
+    rlines -> loop ql
+        ql -> text.trim -> qtr
+        qtr -> text.starts_with "mod " -> q_m
+        q_m
+            yes ->
+                true -> h_any
+                stop
+        qtr -> text.starts_with "impl " -> q_i
+        q_i
+            yes ->
+                true -> h_any
+                stop
+        qtr -> text.starts_with "trait " -> q_t
+        q_t
+            yes ->
+                true -> h_any
+                stop
+    h_any == false
+        yes ->
+            source -> back
+    rlines -> collections.count -> rcnt
+
+    // Pass 1: expand inline `mod` blocks (#020) and collect declared types / traits / impl aliases
+    empty_strs -> set p1_out
+    empty_strs -> set mod_names
+    empty_ints -> set mod_indents
+    empty_int_map -> set seen_mods
+    empty_strs -> set mod_alias_keys
+    empty_strs -> set mod_alias_vals
+    empty_str_map -> set mod_decl_names_csv
+    0 -> set ln
+    rlines -> loop rl
+        ln + 1 -> ln
+        rl -> text.trim -> tr
+        tr -> text.is_empty -> emp
+        emp
+            yes ->
+                p1_out -> collections.add rl -> p1_out
+                next
+        tr -> text.starts_with "//" -> cmt
+        cmt
+            yes ->
+                p1_out -> collections.add rl -> p1_out
+                next
+        rl -> b4_leading_spaces -> text.byte_length -> ind
+        // Pop mod frames whose indent >= current line indent
+        loop true
+            mod_names -> collections.count -> mc
+            mc == 0
+                yes ->
+                    stop
+            mc - 1 -> top_i
+            mod_indents -> collections.at top_i | 0 -> top_ind
+            ind <= top_ind
+                yes ->
+                    mod_names -> collections.remove_last -> mod_names
+                    mod_indents -> collections.remove_last -> mod_indents
+                no ->
+                    stop
+        tr -> text.starts_with "mod " -> is_mod
+        is_mod
+            yes ->
+                tr -> text.byte_length -> trl
+                tr -> b4_substr 4 trl -> b4_strip_comment -> text.trim -> mname
+                mname -> b4_is_valid_ident -> mn_ok
+                mn_ok == false
+                    yes ->
+                        ln -> line_err2 "invalid inline module name: " mname
+                mod_names -> collections.add mname -> next_stack
+                next_stack -> b4b_join_prefix "__" -> full_m
+                seen_mods -> collections.contains_key full_m -> mdup
+                mdup
+                    yes ->
+                        ln -> line_err2 "duplicate inline module: " full_m
+                seen_mods -> collections.put full_m 1 -> seen_mods
+                next_stack -> mod_names
+                mod_indents -> collections.add ind -> mod_indents
+                p1_out -> collections.add "" -> p1_out
+                next
+        mod_names -> collections.count -> depth
+        depth == 0
+            yes ->
+                p1_out -> collections.add rl -> p1_out
+                next
+        // Inside inline mod: strip enclosing mod indentation
+        depth * 4 -> strip_w
+        rl -> b4b_strip_n_spaces strip_w -> stripped
+        stripped -> text.trim -> st_tr
+        mod_names -> b4b_join_prefix "__" -> cur_full_m
+        mod_names -> b4b_join_prefix "." -> cur_dot_m
+        st_tr -> text.starts_with "@" -> is_mfn
+        st_tr -> text.starts_with "#" -> is_mty
+        is_mfn
+            yes ->
+                st_tr -> text.remove 0 | "" -> split_args -> mdp
+                mdp -> collections.at 0 | "" -> mfn
+                mfn -> b4_is_valid_ident -> mfn_ok
+                mfn_ok
+                    yes ->
+                        cur_full_m -> text.append "__" -> text.append mfn -> mangled
+                        cur_dot_m -> text.append "." -> text.append mfn -> dot_k
+                        mod_alias_keys -> collections.add dot_k -> mod_alias_keys
+                        mod_alias_vals -> collections.add mangled -> mod_alias_vals
+                        mod_decl_names_csv -> collections.get_or cur_full_m "" -> old_csv
+                        old_csv -> text.append mfn -> text.append "," -> new_csv
+                        mod_decl_names_csv -> collections.put cur_full_m new_csv -> mod_decl_names_csv
+                        depth >= 2
+                            yes ->
+                                depth - 1 -> leaf_i
+                                mod_names -> collections.at leaf_i | "" -> leaf_m
+                                leaf_m -> text.append "." -> text.append mfn -> short_dk
+                                mod_alias_keys -> collections.add short_dk -> mod_alias_keys
+                                mod_alias_vals -> collections.add mangled -> mod_alias_vals
+                        "@" -> text.append mfn -> old_at
+                        "@" -> text.append mangled -> new_at
+                        stripped -> text.replace old_at new_at -> stripped
+                        p1_out -> collections.add stripped -> p1_out
+                        next
+        is_mty
+            yes ->
+                st_tr -> text.remove 0 | "" -> text.trim -> mtn
+                mtn -> b4_is_valid_ident -> mtn_ok
+                mtn_ok
+                    yes ->
+                        cur_full_m -> text.append "__" -> text.append mtn -> mangled_t
+                        cur_dot_m -> text.append "." -> text.append mtn -> dot_tk
+                        mod_alias_keys -> collections.add dot_tk -> mod_alias_keys
+                        mod_alias_vals -> collections.add mangled_t -> mod_alias_vals
+                        mod_decl_names_csv -> collections.get_or cur_full_m "" -> old_csv2
+                        old_csv2 -> text.append mtn -> text.append "," -> new_csv2
+                        mod_decl_names_csv -> collections.put cur_full_m new_csv2 -> mod_decl_names_csv
+                        "#" -> text.append mtn -> old_hs
+                        "#" -> text.append mangled_t -> new_hs
+                        stripped -> text.replace old_hs new_hs -> stripped
+                        p1_out -> collections.add stripped -> p1_out
+                        next
+        // Rewrite self-module calls/type refs inside inline mod body
+        mod_decl_names_csv -> collections.get_or cur_full_m "" -> dcsv
+        dcsv -> text.is_empty -> dce
+        dce == false
+            yes ->
+                dcsv -> text.split "," -> dlist
+                empty_strs -> set dclean
+                dlist -> loop dn
+                    dn -> text.is_empty -> dne
+                    dne == false
+                        yes ->
+                            dclean -> collections.add dn -> dclean
+                cur_full_m -> text.append "__" -> mpfx
+                stripped -> rewrite_decl_prefix dclean mpfx -> stripped
+        p1_out -> collections.add stripped -> p1_out
+
+    empty_strs -> set p1b_out
+    p1_out -> loop pl
+        pl -> rewrite_dotted_aliases mod_alias_keys mod_alias_vals -> pl2
+        p1b_out -> collections.add pl2 -> p1b_out
+
+    // Pass 2: collect declared #Types and `trait` blocks (#017), then desugar `impl` (#016, #017)
+    empty_int_map -> set known_types
+    empty_int_map -> set trait_seen
+    empty_str_map -> set trait_req_names
+    empty_int_map -> set trait_req_arity
+    empty_strs -> set impl_alias_keys
+    empty_strs -> set impl_alias_vals
+    empty_int_map -> set impl_method_seen
+    "" -> set cur_trait
+    0 -> set cur_trait_ind
+    0 -> set ln2
+    p1b_out -> loop pl
+        ln2 + 1 -> ln2
+        pl -> text.trim -> tr
+        tr -> text.is_empty -> emp
+        emp
+            yes ->
+                next
+        tr -> text.starts_with "//" -> cmt
+        cmt
+            yes ->
+                next
+        pl -> b4_leading_spaces -> text.byte_length -> ind
+        cur_trait -> text.is_empty -> no_tr
+        no_tr == false
+            yes ->
+                ind <= cur_trait_ind
+                    yes ->
+                        "" -> cur_trait
+                    no ->
+                        tr -> text.starts_with "@" -> tr_fn
+                        tr_fn
+                            yes ->
+                                tr -> text.remove 0 | "" -> split_args -> tdp
+                                tdp -> collections.at 0 | "" -> tm_name
+                                tm_name -> b4_is_valid_ident -> tmn_ok
+                                tmn_ok == false
+                                    yes ->
+                                        ln2 -> line_err2 "invalid trait method name: " tm_name
+                                tdp -> collections.count -> tdc
+                                tdc - 1 -> tm_arity
+                                cur_trait -> text.append ":" -> text.append tm_name -> tk
+                                trait_req_arity -> collections.contains_key tk -> tdup_m
+                                tdup_m
+                                    yes ->
+                                        ln2 -> line_err2 "duplicate method in trait: " tm_name
+                                trait_req_arity -> collections.put tk tm_arity -> trait_req_arity
+                                trait_req_names -> collections.get_or cur_trait "" -> old_r
+                                old_r -> text.append tm_name -> text.append "," -> new_r
+                                trait_req_names -> collections.put cur_trait new_r -> trait_req_names
+                                next
+                        next
+        tr -> text.starts_with "#" -> is_td
+        is_td
+            yes ->
+                ind == 0
+                    yes ->
+                        tr -> text.remove 0 | "" -> text.trim -> tn
+                        known_types -> collections.put tn 1 -> known_types
+                next
+        tr -> text.starts_with "trait " -> is_trd
+        is_trd
+            yes ->
+                ind == 0
+                    yes ->
+                        tr -> text.byte_length -> trl
+                        tr -> b4_substr 6 trl -> b4_strip_comment -> text.trim -> tname
+                        tname -> b4_is_valid_ident -> tn_ok
+                        tn_ok == false
+                            yes ->
+                                ln2 -> line_err2 "invalid trait name: " tname
+                        trait_seen -> collections.contains_key tname -> tdup
+                        tdup
+                            yes ->
+                                ln2 -> line_err2 "duplicate trait: " tname
+                        trait_seen -> collections.put tname 1 -> trait_seen
+                        tname -> cur_trait
+                        ind -> cur_trait_ind
+                next
+
+    // Pass 3: emit desugared lines, validating `impl <Type>` and `impl <Trait> for <Type>`
+    empty_strs -> set p3_out
+    false -> set in_trait
+    0 -> set t_ind
+    false -> set in_impl
+    0 -> set i_ind
+    "" -> set impl_type
+    "" -> set impl_trait
+    0 -> set impl_ln
+    empty_int_map -> set cur_impl_seen
+    empty_int_map -> set cur_impl_arity
+    0 -> set ln3
+    p1b_out -> loop pl
+        ln3 + 1 -> ln3
+        pl -> text.trim -> tr
+        tr -> text.is_empty -> emp
+        emp
+            yes ->
+                p3_out -> collections.add "" -> p3_out
+                next
+        tr -> text.starts_with "//" -> cmt
+        cmt
+            yes ->
+                p3_out -> collections.add pl -> p3_out
+                next
+        pl -> b4_leading_spaces -> text.byte_length -> ind
+        in_trait
+            yes ->
+                ind <= t_ind
+                    yes ->
+                        false -> in_trait
+                    no ->
+                        p3_out -> collections.add "" -> p3_out
+                        next
+        in_impl
+            yes ->
+                ind <= i_ind
+                    yes ->
+                        impl_trait -> text.is_empty -> no_it
+                        no_it == false
+                            yes ->
+                                impl_trait -> b4b_check_trait_impl impl_type impl_ln trait_req_names trait_req_arity cur_impl_seen cur_impl_arity -> _
+                        false -> in_impl
+                        "" -> impl_type
+                        "" -> impl_trait
+                    no ->
+                        pl -> b4b_strip_n_spaces 4 -> istrip
+                        istrip -> text.trim -> istr
+                        istr -> text.starts_with "@" -> is_imfn
+                        is_imfn
+                            yes ->
+                                istr -> text.remove 0 | "" -> split_args -> idp
+                                idp -> collections.at 0 | "" -> im_name
+                                im_name -> b4_is_valid_ident -> imn_ok
+                                imn_ok == false
+                                    yes ->
+                                        ln3 -> line_err2 "invalid impl method name: " im_name
+                                idp -> collections.count -> idc
+                                idc - 1 -> im_arity
+                                impl_type -> text.append ":" -> text.append im_name -> im_dup_k
+                                impl_method_seen -> collections.contains_key im_dup_k -> im_dup
+                                im_dup
+                                    yes ->
+                                        ln3 -> line_err2 "duplicate method implementation: " im_dup_k
+                                impl_method_seen -> collections.put im_dup_k 1 -> impl_method_seen
+                                cur_impl_seen -> collections.put im_name 1 -> cur_impl_seen
+                                cur_impl_arity -> collections.put im_name im_arity -> cur_impl_arity
+                                impl_type -> text.append "__" -> text.append im_name -> mangled_m
+                                impl_type -> text.append "." -> text.append im_name -> dot_mk
+                                impl_alias_keys -> collections.add dot_mk -> impl_alias_keys
+                                impl_alias_vals -> collections.add mangled_m -> impl_alias_vals
+                                "@" -> text.append im_name -> old_ma
+                                "@" -> text.append mangled_m -> new_ma
+                                istrip -> text.replace old_ma new_ma -> istrip2
+                                ":#Self" -> s_self
+                                ":#" -> text.append impl_type -> s_tgt
+                                istrip2 -> text.replace s_self s_tgt -> istrip3
+                                p3_out -> collections.add istrip3 -> p3_out
+                                next
+                        p3_out -> collections.add istrip -> p3_out
+                        next
+        tr -> text.starts_with "trait " -> is_tr3
+        is_tr3
+            yes ->
+                true -> in_trait
+                ind -> t_ind
+                p3_out -> collections.add "" -> p3_out
+                next
+        tr -> text.starts_with "impl " -> is_im3
+        is_im3
+            yes ->
+                tr -> text.byte_length -> trl3
+                tr -> b4_substr 5 trl3 -> b4_strip_comment -> text.trim -> rest3
+                rest3 -> split_args -> rtoks
+                rtoks -> collections.count -> rcnt3
+                rcnt3 == 1
+                    yes ->
+                        rtoks -> collections.at 0 | "" -> ty3
+                        known_types -> collections.contains_key ty3 -> kt_ok
+                        kt_ok == false
+                            yes ->
+                                ln3 -> line_err2 "unknown type in impl: " ty3
+                        true -> in_impl
+                        ind -> i_ind
+                        ty3 -> impl_type
+                        "" -> impl_trait
+                        ln3 -> impl_ln
+                        empty_int_map -> cur_impl_seen
+                        empty_int_map -> cur_impl_arity
+                        p3_out -> collections.add "" -> p3_out
+                        next
+                rcnt3 == 3
+                    yes ->
+                        rtoks -> collections.at 0 | "" -> tr_n3
+                        rtoks -> collections.at 1 | "" -> kw_for
+                        rtoks -> collections.at 2 | "" -> ty3
+                        kw_for != "for"
+                            yes ->
+                                ln3 -> line_err "expected 'impl <Trait> for <Type>'"
+                        trait_seen -> collections.contains_key tr_n3 -> tr_ok
+                        tr_ok == false
+                            yes ->
+                                ln3 -> line_err2 "unknown trait in impl: " tr_n3
+                        known_types -> collections.contains_key ty3 -> kt_ok
+                        kt_ok == false
+                            yes ->
+                                ln3 -> line_err2 "unknown type in impl: " ty3
+                        true -> in_impl
+                        ind -> i_ind
+                        ty3 -> impl_type
+                        tr_n3 -> impl_trait
+                        ln3 -> impl_ln
+                        empty_int_map -> cur_impl_seen
+                        empty_int_map -> cur_impl_arity
+                        p3_out -> collections.add "" -> p3_out
+                        next
+                ln3 -> line_err "invalid impl header (expected 'impl <Type>' or 'impl <Trait> for <Type>')"
+        p3_out -> collections.add pl -> p3_out
+    in_impl
+        yes ->
+            impl_trait -> text.is_empty -> no_it_end
+            no_it_end == false
+                yes ->
+                    impl_trait -> b4b_check_trait_impl impl_type impl_ln trait_req_names trait_req_arity cur_impl_seen cur_impl_arity -> _
+
+    "" -> set final_out
+    0 -> set oi
+    p3_out -> collections.count -> ocnt
+    loop ocnt
+        oi > 0
+            yes ->
+                final_out -> text.append "\n" -> final_out
+        p3_out -> collections.at oi | "" -> ol
+        ol -> rewrite_dotted_aliases impl_alias_keys impl_alias_vals -> ol2
+        final_out -> text.append ol2 -> final_out
+        oi + 1 -> oi
+    final_out -> back
+
 
 @compile_source source:string
     source -> compile_source_with_dir "." -> back
 
 
-@compile_source_with_dir source:string base_dir:string
+@compile_source_with_dir raw_source:string base_dir:string
+    raw_source -> b4b_preprocess -> source
     // Fast path: skip Batch B4a preprocessor when no B4a syntax appears
     source -> text.contains "const " -> has_b4_const
     source -> text.contains "alias " -> has_b4_alias
@@ -7613,10 +8243,10 @@ use result
                                                                                                         pk_bty -> s0_base_ty
                                                                                                         pk_bty == 2
                                                                                                             yes ->
-                                                                                                                2 -> set pk_ckind
+                                                                                                                3 -> set pk_ckind
                                                                                                             no ->
                                                                                                                 1 -> set pk_ckind
-                                                                                                        pk_ckind == 2
+                                                                                                        pk_ckind == 3
                                                                                                             yes ->
                                                                                                                 pk_val -> convert.to_str -> pk_vs
                                                                                                                 "B:" -> text.append pk_vs -> pk_ck
@@ -8055,6 +8685,279 @@ use result
                             all_op_d -> collections.add 0 -> all_op_d
                             all_op_ln -> collections.add line_no -> all_op_ln
                             all_op_col -> collections.add cur_col -> all_op_col
+                    si + 1 -> si
+                    next
+
+            // Wave 28 (#043): `<val> -> matches <pattern> [-> <dst>]` returning bool
+            st -> text.starts_with "matches " -> st_matches
+            st_matches
+                yes ->
+                    st -> text.byte_length -> mp_len
+                    st -> b4_substr 8 mp_len -> text.trim -> mp_pat
+                    mp_pat -> text.is_empty -> mp_empty
+                    mp_empty
+                        yes ->
+                            line_no -> line_err "matches requires a pattern"
+                    // Store scrutinee in temp slot so or-patterns can re-read cleanly
+                    fmt_tmp_ctr -> convert.to_str -> mp_tid_s
+                    fmt_tmp_ctr + 1 -> fmt_tmp_ctr
+                    "__b4m_" -> text.append mp_tid_s -> mp_sname
+                    local_names -> collections.count -> mp_sslot
+                    local_names -> collections.add mp_sname -> local_names
+                    local_slots -> collections.put mp_sname mp_sslot -> local_slots
+                    all_op_k -> collections.add 3 -> all_op_k
+                    all_op_a -> collections.add mp_sslot -> all_op_a
+                    all_op_b -> collections.add 0 -> all_op_b
+                    all_op_c -> collections.add 0 -> all_op_c
+                    all_op_d -> collections.add 0 -> all_op_d
+                    all_op_ln -> collections.add line_no -> all_op_ln
+                    all_op_col -> collections.add cur_col -> all_op_col
+                    // Check scrutinee enum type if stage 0 was a known enum variable
+                    0 - 1 -> set mp_s0_eid
+                    local_enum_ids -> collections.contains_key s0 -> mp_hse
+                    mp_hse
+                        yes ->
+                            local_enum_ids -> collections.get_or s0 mp_s0_eid -> mp_s0_eid
+                    mp_pat -> text.split "|" -> mp_alts
+                    0 -> set mp_ai
+                    mp_alts -> loop mp_alt_raw
+                        mp_alt_raw -> text.trim -> mp_a
+                        mp_a -> text.is_empty -> mp_ae
+                        mp_ae
+                            yes ->
+                                line_no -> line_err "empty alternative in matches pattern"
+                        0 -> set mp_done
+                        // Wildcard `_` -> true
+                        mp_a == "_"
+                            yes ->
+                                "B:1" -> mp_ck
+                                const_map -> collections.contains_key mp_ck -> mp_ch
+                                0 -> set mp_cx
+                                mp_ch
+                                    yes ->
+                                        const_map -> collections.get_or mp_ck 0 -> mp_cx
+                                    no ->
+                                        const_kinds -> collections.count -> mp_cx
+                                        const_kinds -> collections.add 3 -> const_kinds
+                                        const_ints -> collections.add 1 -> const_ints
+                                        const_strs -> collections.add "" -> const_strs
+                                        const_map -> collections.put mp_ck mp_cx -> const_map
+                                all_op_k -> collections.add 1 -> all_op_k
+                                all_op_a -> collections.add mp_cx -> all_op_a
+                                all_op_b -> collections.add 0 -> all_op_b
+                                all_op_c -> collections.add 0 -> all_op_c
+                                all_op_d -> collections.add 0 -> all_op_d
+                                all_op_ln -> collections.add line_no -> all_op_ln
+                                all_op_col -> collections.add cur_col -> all_op_col
+                                1 -> mp_done
+                        // Bool literal `true` / `false`
+                        mp_done == 0
+                            yes ->
+                                mp_a == "true" -> mp_bt
+                                mp_a == "false" -> mp_bf
+                                mp_bt or mp_bf
+                                    yes ->
+                                        0 -> set mp_bv
+                                        "B:0" -> set mp_ck
+                                        mp_bt
+                                            yes ->
+                                                1 -> mp_bv
+                                                "B:1" -> mp_ck
+                                        const_map -> collections.contains_key mp_ck -> mp_ch
+                                        0 -> set mp_cx
+                                        mp_ch
+                                            yes ->
+                                                const_map -> collections.get_or mp_ck 0 -> mp_cx
+                                            no ->
+                                                const_kinds -> collections.count -> mp_cx
+                                                const_kinds -> collections.add 3 -> const_kinds
+                                                const_ints -> collections.add mp_bv -> const_ints
+                                                const_strs -> collections.add "" -> const_strs
+                                                const_map -> collections.put mp_ck mp_cx -> const_map
+                                        all_op_k -> collections.add 2 -> all_op_k
+                                        all_op_a -> collections.add mp_sslot -> all_op_a
+                                        all_op_b -> collections.add 0 -> all_op_b
+                                        all_op_c -> collections.add 0 -> all_op_c
+                                        all_op_d -> collections.add 0 -> all_op_d
+                                        all_op_ln -> collections.add line_no -> all_op_ln
+                                        all_op_col -> collections.add cur_col -> all_op_col
+                                        all_op_k -> collections.add 1 -> all_op_k
+                                        all_op_a -> collections.add mp_cx -> all_op_a
+                                        all_op_b -> collections.add 0 -> all_op_b
+                                        all_op_c -> collections.add 0 -> all_op_c
+                                        all_op_d -> collections.add 0 -> all_op_d
+                                        all_op_ln -> collections.add line_no -> all_op_ln
+                                        all_op_col -> collections.add cur_col -> all_op_col
+                                        all_op_k -> collections.add 9 -> all_op_k
+                                        all_op_a -> collections.add 5 -> all_op_a
+                                        all_op_b -> collections.add 0 -> all_op_b
+                                        all_op_c -> collections.add 0 -> all_op_c
+                                        all_op_d -> collections.add 0 -> all_op_d
+                                        all_op_ln -> collections.add line_no -> all_op_ln
+                                        all_op_col -> collections.add cur_col -> all_op_col
+                                        1 -> mp_done
+                        // String literal `"..."`
+                        mp_done == 0
+                            yes ->
+                                mp_a -> is_quoted -> mp_iq
+                                mp_iq
+                                    yes ->
+                                        mp_a -> decode_str line_no -> mp_sv
+                                        "S:" -> text.append mp_sv -> mp_ck
+                                        const_map -> collections.contains_key mp_ck -> mp_ch
+                                        0 -> set mp_cx
+                                        mp_ch
+                                            yes ->
+                                                const_map -> collections.get_or mp_ck 0 -> mp_cx
+                                            no ->
+                                                const_kinds -> collections.count -> mp_cx
+                                                const_kinds -> collections.add 4 -> const_kinds
+                                                const_ints -> collections.add 0 -> const_ints
+                                                const_strs -> collections.add mp_sv -> const_strs
+                                                const_map -> collections.put mp_ck mp_cx -> const_map
+                                        all_op_k -> collections.add 2 -> all_op_k
+                                        all_op_a -> collections.add mp_sslot -> all_op_a
+                                        all_op_b -> collections.add 0 -> all_op_b
+                                        all_op_c -> collections.add 0 -> all_op_c
+                                        all_op_d -> collections.add 0 -> all_op_d
+                                        all_op_ln -> collections.add line_no -> all_op_ln
+                                        all_op_col -> collections.add cur_col -> all_op_col
+                                        all_op_k -> collections.add 1 -> all_op_k
+                                        all_op_a -> collections.add mp_cx -> all_op_a
+                                        all_op_b -> collections.add 0 -> all_op_b
+                                        all_op_c -> collections.add 0 -> all_op_c
+                                        all_op_d -> collections.add 0 -> all_op_d
+                                        all_op_ln -> collections.add line_no -> all_op_ln
+                                        all_op_col -> collections.add cur_col -> all_op_col
+                                        all_op_k -> collections.add 9 -> all_op_k
+                                        all_op_a -> collections.add 5 -> all_op_a
+                                        all_op_b -> collections.add 0 -> all_op_b
+                                        all_op_c -> collections.add 0 -> all_op_c
+                                        all_op_d -> collections.add 0 -> all_op_d
+                                        all_op_ln -> collections.add line_no -> all_op_ln
+                                        all_op_col -> collections.add cur_col -> all_op_col
+                                        1 -> mp_done
+                        // Int literal
+                        mp_done == 0
+                            yes ->
+                                mp_a -> convert.to_int -> result.is_ok -> mp_ii
+                                mp_ii
+                                    yes ->
+                                        mp_a -> convert.to_int | 0 -> mp_iv
+                                        mp_iv -> int_key -> mp_ck
+                                        const_map -> collections.contains_key mp_ck -> mp_ch
+                                        0 -> set mp_cx
+                                        mp_ch
+                                            yes ->
+                                                const_map -> collections.get_or mp_ck 0 -> mp_cx
+                                            no ->
+                                                const_kinds -> collections.count -> mp_cx
+                                                const_kinds -> collections.add 1 -> const_kinds
+                                                const_ints -> collections.add mp_iv -> const_ints
+                                                const_strs -> collections.add "" -> const_strs
+                                                const_map -> collections.put mp_ck mp_cx -> const_map
+                                        all_op_k -> collections.add 2 -> all_op_k
+                                        all_op_a -> collections.add mp_sslot -> all_op_a
+                                        all_op_b -> collections.add 0 -> all_op_b
+                                        all_op_c -> collections.add 0 -> all_op_c
+                                        all_op_d -> collections.add 0 -> all_op_d
+                                        all_op_ln -> collections.add line_no -> all_op_ln
+                                        all_op_col -> collections.add cur_col -> all_op_col
+                                        all_op_k -> collections.add 1 -> all_op_k
+                                        all_op_a -> collections.add mp_cx -> all_op_a
+                                        all_op_b -> collections.add 0 -> all_op_b
+                                        all_op_c -> collections.add 0 -> all_op_c
+                                        all_op_d -> collections.add 0 -> all_op_d
+                                        all_op_ln -> collections.add line_no -> all_op_ln
+                                        all_op_col -> collections.add cur_col -> all_op_col
+                                        all_op_k -> collections.add 9 -> all_op_k
+                                        all_op_a -> collections.add 5 -> all_op_a
+                                        all_op_b -> collections.add 0 -> all_op_b
+                                        all_op_c -> collections.add 0 -> all_op_c
+                                        all_op_d -> collections.add 0 -> all_op_d
+                                        all_op_ln -> collections.add line_no -> all_op_ln
+                                        all_op_col -> collections.add cur_col -> all_op_col
+                                        1 -> mp_done
+                        // Qualified Enum.Variant or unqualified Variant pattern
+                        mp_done == 0
+                            yes ->
+                                0 - 1 -> set mp_eid
+                                "" -> set mp_vname
+                                mp_a -> text.contains "." -> mp_has_dot
+                                mp_has_dot
+                                    yes ->
+                                        mp_a -> text.split "." -> mp_vp
+                                        mp_vp -> collections.at 0 | "" -> mp_en
+                                        mp_vp -> collections.at 1 | "" -> mp_vname
+                                        enum_ids -> collections.contains_key mp_en -> mp_he
+                                        mp_he == false
+                                            yes ->
+                                                line_no -> line_err2 "unknown enum in matches pattern: " mp_en
+                                        enum_ids -> collections.get_or mp_en 0 -> mp_eid
+                                    no ->
+                                        mp_s0_eid < 0
+                                            yes ->
+                                                line_no -> line_err2 "unqualified matches variant requires known enum binding: " mp_a
+                                        mp_s0_eid -> mp_eid
+                                        mp_a -> mp_vname
+                                mp_eid -> convert.to_str -> mp_eids
+                                mp_eids -> text.append ":" -> text.append mp_vname -> mp_vkey
+                                enum_v_idx_map -> collections.contains_key mp_vkey -> mp_hv
+                                mp_hv == false
+                                    yes ->
+                                        line_no -> line_err2 "unknown enum variant in matches: " mp_a
+                                enum_v_idx_map -> collections.get_or mp_vkey 0 -> mp_vidx
+                                mp_vidx -> int_key -> mp_ck
+                                const_map -> collections.contains_key mp_ck -> mp_ch
+                                0 -> set mp_cx
+                                mp_ch
+                                    yes ->
+                                        const_map -> collections.get_or mp_ck 0 -> mp_cx
+                                    no ->
+                                        const_kinds -> collections.count -> mp_cx
+                                        const_kinds -> collections.add 1 -> const_kinds
+                                        const_ints -> collections.add mp_vidx -> const_ints
+                                        const_strs -> collections.add "" -> const_strs
+                                        const_map -> collections.put mp_ck mp_cx -> const_map
+                                all_op_k -> collections.add 2 -> all_op_k
+                                all_op_a -> collections.add mp_sslot -> all_op_a
+                                all_op_b -> collections.add 0 -> all_op_b
+                                all_op_c -> collections.add 0 -> all_op_c
+                                all_op_d -> collections.add 0 -> all_op_d
+                                all_op_ln -> collections.add line_no -> all_op_ln
+                                all_op_col -> collections.add cur_col -> all_op_col
+                                all_op_k -> collections.add 40 -> all_op_k
+                                all_op_a -> collections.add 0 -> all_op_a
+                                all_op_b -> collections.add 0 -> all_op_b
+                                all_op_c -> collections.add 0 -> all_op_c
+                                all_op_d -> collections.add 0 -> all_op_d
+                                all_op_ln -> collections.add line_no -> all_op_ln
+                                all_op_col -> collections.add cur_col -> all_op_col
+                                all_op_k -> collections.add 1 -> all_op_k
+                                all_op_a -> collections.add mp_cx -> all_op_a
+                                all_op_b -> collections.add 0 -> all_op_b
+                                all_op_c -> collections.add 0 -> all_op_c
+                                all_op_d -> collections.add 0 -> all_op_d
+                                all_op_ln -> collections.add line_no -> all_op_ln
+                                all_op_col -> collections.add cur_col -> all_op_col
+                                all_op_k -> collections.add 9 -> all_op_k
+                                all_op_a -> collections.add 5 -> all_op_a
+                                all_op_b -> collections.add 0 -> all_op_b
+                                all_op_c -> collections.add 0 -> all_op_c
+                                all_op_d -> collections.add 0 -> all_op_d
+                                all_op_ln -> collections.add line_no -> all_op_ln
+                                all_op_col -> collections.add cur_col -> all_op_col
+                        mp_ai > 0
+                            yes ->
+                                all_op_k -> collections.add 9 -> all_op_k
+                                all_op_a -> collections.add 12 -> all_op_a
+                                all_op_b -> collections.add 0 -> all_op_b
+                                all_op_c -> collections.add 0 -> all_op_c
+                                all_op_d -> collections.add 0 -> all_op_d
+                                all_op_ln -> collections.add line_no -> all_op_ln
+                                all_op_col -> collections.add cur_col -> all_op_col
+                        mp_ai + 1 -> mp_ai
+                    2 -> s0_base_ty
                     si + 1 -> si
                     next
 

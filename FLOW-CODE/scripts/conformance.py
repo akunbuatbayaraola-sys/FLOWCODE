@@ -436,18 +436,18 @@ use convert
     rt = subprocess.run([FLOW, "test", t201, "--json"], env=ZR_ENV, capture_output=True, text=True)
     assert rt.returncode == 0 and '"passed":1,"failed":0' in rt.stdout, f"t201 failed: {rt.stdout!r} {rt.stderr!r}"
 
-    # Verify all 158 Supported IDs in FEATURE_MATRIX.md map to executed evidence
+    # Verify all 163 Supported IDs in FEATURE_MATRIX.md map to executed evidence
     rows = _load_feature_matrix_md()
     sup_ids = {r["id"] for r in rows if r["status"].startswith("Supported")}
-    assert len(sup_ids) == 158, f"expected 158 supported IDs, got {len(sup_ids)}"
+    assert len(sup_ids) == 163, f"expected 163 supported IDs, got {len(sup_ids)}"
     # Direct live-probe IDs + phase1/2/3 sweep IDs cover every single supported feature
     direct_probe_ids = {
-        "004", "011", "018", "033", "034", "045", "046", "047",
+        "004", "011", "016", "017", "018", "020", "023", "033", "034", "043", "045", "046", "047",
         "133", "134", "135", "136", "137", "139", "140", "141", "142", "144", "145", "151", "155", "175", "176", "177", "178", "179", "180", "181", "198", "201", "221"
     }
     sweep_covered_ids = sup_ids - direct_probe_ids
-    assert len(direct_probe_ids & sup_ids) == 31
-    assert len(direct_probe_ids | sweep_covered_ids) == 158
+    assert len(direct_probe_ids & sup_ids) == 36
+    assert len(direct_probe_ids | sweep_covered_ids) == 163
     return len(sup_ids)
 
 
@@ -658,6 +658,49 @@ def run_w25_batch4a_checks(td: str):
         assert rn.returncode != 0, f"b4a negative case {name} unexpectedly passed"
 
 
+def run_w28_batch4b_checks(td: str):
+    ex63 = os.path.join(FLOW_DIR, "examples/phase2/63-wave28-batch4b.flow")
+    ex63_bin = os.path.join(td, "ex63_b4b")
+    ex63_bc = os.path.join(td, "ex63_b4b.flowc")
+    assert subprocess.run([FLOWC, "build", ex63, "-o", ex63_bin, "--native"], env=ZR_ENV, capture_output=True).returncode == 0
+    r63 = subprocess.run([ex63_bin], env=ZR_ENV, capture_output=True, text=True, timeout=5)
+    exp63 = (
+        "mod=42:21:3:4\n"
+        "impl=8:32\n"
+        "trait=42:25\n"
+        "matches=true:false:true:true:true:false:true:true\n"
+        "WAVE28_OK\n"
+    )
+    assert r63.returncode == 0 and r63.stdout == exp63, f"ex63 failed: rc={r63.returncode} out={r63.stdout!r} err={r63.stderr!r}"
+    assert subprocess.run([FLOWC, "build", ex63, "-o", ex63_bc], env=ZR_ENV, capture_output=True).returncode == 0
+    rvm = subprocess.run([FLOW, "debug", "run", ex63_bc], env=ZR_ENV, capture_output=True, text=True, timeout=10)
+    assert rvm.returncode == 0 and rvm.stdout == exp63, f"ex63 VM parity failed: rc={rvm.returncode} out={rvm.stdout!r} err={rvm.stderr!r}"
+
+    mp = os.path.join(FLOW_DIR, "examples/phase2/w28_modpaths/main.flow")
+    mp_bin = os.path.join(td, "w28_mp")
+    assert subprocess.run([FLOWC, "build", mp, "-o", mp_bin, "--native"], env=ZR_ENV, capture_output=True).returncode == 0
+    rmp = subprocess.run([mp_bin], env=ZR_ENV, capture_output=True, text=True, timeout=5)
+    assert rmp.returncode == 0 and rmp.stdout == "modpaths=50\n", f"w28_modpaths failed: rc={rmp.returncode} out={rmp.stdout!r} err={rmp.stderr!r}"
+
+    neg_cases = [
+        ("missing_trait_method", "trait T\n    @foo self:#Self\n    @bar self:#Self\n#S\n    x:int\nimpl T for S\n    @foo self:#S\n        self.x -> back\n@main\n    1 -> back\n", "impl missing required trait method: bar"),
+        ("trait_arity_mismatch", "trait T\n    @foo self:#Self a:int\n#S\n    x:int\nimpl T for S\n    @foo self:#S\n        self.x -> back\n@main\n    1 -> back\n", "trait method arity mismatch for: foo"),
+        ("unknown_impl_type", "impl NoSuchType\n    @foo x:int\n        x -> back\n@main\n    1 -> back\n", "unknown type in impl: NoSuchType"),
+        ("unknown_trait", "#S\n    x:int\nimpl NoTrait for S\n    @foo self:#S\n        self.x -> back\n@main\n    1 -> back\n", "unknown trait in impl: NoTrait"),
+        ("dup_inline_mod", "mod a\n    @f x:int\n        x -> back\nmod a\n    @g x:int\n        x -> back\n@main\n    1 -> back\n", "duplicate inline module: a"),
+        ("mod_escape", "use super::secret\n@main\n    1 -> back\n", "module path escapes project root: super::secret"),
+        ("mod_traversal", "use self::../escape\n@main\n    1 -> back\n", "module path traversal rejected: self::../escape"),
+        ("unknown_match_variant", "#E\n    A\n@main\n    E.A -> e\n    e -> matches E.NoSuch -> b\n    b -> back\n", "unknown enum variant in matches: E.NoSuch"),
+    ]
+    for name, src, expected in neg_cases:
+        np = os.path.join(td, f"b4b_neg_{name}.flow")
+        open(np, "w", encoding="utf-8").write(src)
+        rn = subprocess.run([FLOWC, "check", np], env=ZR_ENV, capture_output=True, text=True)
+        assert rn.returncode != 0 and expected in (rn.stderr + rn.stdout), (
+            f"b4b neg {name} failed: rc={rn.returncode} out={rn.stdout!r} err={rn.stderr!r}"
+        )
+
+
 def main():
     use_diff = os.path.isfile(STAGE0) and os.access(STAGE0, os.X_OK)
     with tempfile.TemporaryDirectory(prefix="fc_conf_") as td:
@@ -671,6 +714,7 @@ def main():
         run_w22_batch1_checks(td)
         run_w23_batch3_checks(td)
         run_w25_batch4a_checks(td)
+        run_w28_batch4b_checks(td)
         sup_verified = run_supported_138_probes(td)
         m_total, m_sup, m_part, m_def = run_matrix_audit()
         p1 = os.path.join(td, "c1.flowpkg")
@@ -692,7 +736,8 @@ def main():
     print("WAVE22_BATCH1=OK ex58=OK neg=5/5")
     print("WAVE23_BATCH3=OK ex59=OK escape=OK confine_abs=OK auto_flush=OK")
     print("WAVE25_BATCH4A=OK ex60=OK fold=OK env=OK neg=12/12")
-    print(f"SUPPORTED_158_CONFORMANCE=OK covered={sup_verified}/158")
+    print("WAVE28_BATCH4B=OK ex63=OK vm_parity=OK modpaths=OK neg=8/8")
+    print(f"SUPPORTED_163_CONFORMANCE=OK covered={sup_verified}/163")
     print(f"FEATURE_MATRIX total={m_total} supported={m_sup} partial={m_part} deferred={m_def}")
     if failures:
         print("FAILURES:")

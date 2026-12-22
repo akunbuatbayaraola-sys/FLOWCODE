@@ -24,19 +24,19 @@ test('parseFeatureMatrix extracts all 221 live entries with exact counts', () =>
   const md = fs.readFileSync(path.join(repoRoot, 'doc', 'FEATURE_MATRIX.md'), 'utf8');
   const parsed = parseFeatureMatrix(md);
   assert.equal(parsed.counts.total, 221);
-  assert.equal(parsed.counts.supported, 158);
+  assert.equal(parsed.counts.supported, 163);
   assert.equal(parsed.counts.partial, 0);
-  assert.equal(parsed.counts.deferred, 63);
+  assert.equal(parsed.counts.deferred, 58);
   const partialIds = parsed.entries.filter((e) => e.status === 'PARTIAL').map((e) => e.id);
   assert.deepEqual(partialIds, []);
 });
 
-test('parseRoadmapAndDone extracts open phases, 63 inventory entries, and Wave 25', () => {
+test('parseRoadmapAndDone extracts open phases, 58 inventory entries, and Wave 25', () => {
   const roadmapMd = fs.readFileSync(path.join(repoRoot, 'doc', 'ROADMAP.md'), 'utf8');
   const doneMd = fs.readFileSync(path.join(repoRoot, 'doc', 'DONE.md'), 'utf8');
   const parsed = parseRoadmapAndDone(roadmapMd, doneMd);
   assert.ok(parsed.openSections.length >= 4);
-  assert.equal(parsed.openInventory.length, 63);
+  assert.equal(parsed.openInventory.length, 58);
   assert.ok(parsed.completedMilestones.some((m) => m.title.includes('Wave 25')));
 });
 

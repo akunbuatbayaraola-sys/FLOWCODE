@@ -8,19 +8,19 @@ Archive of verified milestones and completed features separated from [ROADMAP.md
 
 | Status | Count | Tracked In |
 |---|---:|---|
-| `SUPPORTED` (`[x]`) | **158** | This document (`157` Supported + `1` runtime implementation detail `#161`) |
+| `SUPPORTED` (`[x]`) | **163** | This document (`162` Supported + `1` runtime implementation detail `#161`) |
 | `PARTIAL` (`[ ]`) | **0** | [ROADMAP.md](./ROADMAP.md) (all 5 closed in Wave 22 Batch B1) |
-| `DEFERRED` (`[ ]`) | **63** | [ROADMAP.md](./ROADMAP.md) |
-| **Total** | **221** | **158 completed · 63 remaining** |
+| `DEFERRED` (`[ ]`) | **58** | [ROADMAP.md](./ROADMAP.md) |
+| **Total** | **221** | **163 completed · 58 remaining** |
 
-### Completed 158 Features by Category
+### Completed 163 Features by Category
 
 | Category | Supported |
 |---|---:|
 | `collections/iterators` | 35 |
-| `language/syntax/type` | 18 |
+| `language/syntax/type` | 22 |
+| `I/O/diagnostics/compile-time` | 17 |
 | `filesystem/path/terminal` | 16 |
-| `I/O/diagnostics/compile-time` | 16 |
 | `numeric/character` | 15 |
 | `text/Unicode` | 15 |
 | `Option/Result/errors` | 12 |
@@ -29,10 +29,19 @@ Archive of verified milestones and completed features separated from [ROADMAP.md
 | `slice/collection/text` | 7 |
 | `conversion/ownership/memory` | 5 |
 | `OS strings/FFI/raw memory/fatal diagnostics` | 1 |
-| **Total** | **158** |
+| **Total** | **163** |
 
 ## Completed Milestones
 
+- [x] **Wave 28 — Batch B4b Complete: Methods, Traits, Inline Modules, Qualified Module Paths & `matches` (`#016`, `#017`, `#020`, `#023`, `#043`, `163/221 SUPPORTED`, `bin/`, `1,625,945` B):**
+  - **Preprocessor & Module Loader (`compiler_fc/main.flow`):** added fast-path header-gated `@b4b_preprocess` (trimmed line-start scan for `"mod "`, `"impl "`, `"trait "` so comments/strings in `flowc.flow` skip all 3 passes in ~0 ms) and `@load_module_recursive_r(..., root_dir)`:
+    - `#023`: `self::`, `super::`, `parent::`, `crate::`, `root::`, chained `super::`/`parent::`, `::` → `/`, default alias = last segment or `as <alias>`, rejecting `..`, absolute, empty, and root-escaping paths (`examples/phase2/w28_modpaths/main.flow` → `modpaths=50`, `MODPATHS_OK`).
+    - `#020`: inline `mod <name>` (nested `mod`, structs & functions inside `mod`, self-refs and dotted call/type rewrites, invalid/duplicate name rejection).
+    - `#016`: `impl <Type>` validating declared `#Struct`/`#Enum`, rejecting duplicates, mangling `@method` → `@Type__method`, rewriting `Type.method` (direct and pipeline).
+    - `#017`: `trait <Trait>` + `impl <Trait> for <Type>` validating trait & type existence, required method completeness, exact arity, `:#Self` → `:#<Type>` substitution, multi-type static dispatch.
+    - `#043`: `<val> -> matches <pattern> [-> <dst>]` in Pass 2 pipeline lowering (`_`, `true`/`false`, `"string"`, `int`, qualified `Enum.Variant`, unqualified `Variant`, `|` or-patterns) emitting existing `GetEnumTag` + `Eq` + `Or` ops.
+    - **Bugfix (from Wave 27):** corrected `pk_ckind` for `packed.is_packed` / `packed.assert_*` from `2` (float) to `3` (bool), so `62-wave27-escape-packed.flow` prints `packed=20:4:12:4:true:false`.
+  - **Verification & Fixed Point:** `compiler_fc/flowc.flow` (`1,976,098` B, `226` compiler functions) rebuilt via 3-stage self-hosting (`stage1 = stage2 = stage3 = 1,240,429` B, `cmp` byte-identical, SHA-256 `cca83f85b50f2545180bfd3de0262d84ef0f9ce17bcc9030f25ad734ead89486`). Verified `examples/phase2/63-wave28-batch4b.flow` (`7,679` B, native + `flow_debug run` VM parity → `WAVE28_OK`), `w28_modpaths/main.flow` (`4,953` B → `MODPATHS_OK`), zero-bloat `hello` (`1,827` B), and `8/8` negative compile-time rejections.
 - [x] **Wave 27 — Phase 8 Step 8.6 Stack-Unboxed Structs & Phase 7D.1 Hosted `@packed` Layout (`bin/`, `1,601,454` B):**
   - **Phase 8 Step 8.6 (`compiler_fc/native_x64.flow`):** escape analysis pre-scan (`ph_opt_ok == 1`, unshielded & non-`@const_time`) keeps non-escaping local `StructCtor + StoreLocal` structs (`1 <= fields <= 8`) directly in stack frame slots scanned by FlowCode's conservative mark-sweep GC (zero `rt_alloc`, zero extra frame bytes when unused, rejects `FormatString` / reassigned / escaping locals) and fuses `LoadLocal + GetField (+ StoreLocal)`. Measured `bench.sh` `struct_scan`: **`48.01 ms → 7.01 ms` med (`7.18 ms` mean, `-85.4%`, `6.85×` faster)**, binary **`4,748 → 4,707` B (`-41` B)**, exact stdout `249999500000`.
   - **Phase 7D.1 (`compiler_fc/main.flow`):** hosted `@packed` struct declaration attribute (Pass 1 validation + Pass 2 skip) enforcing fixed-width field types (`u8/i8/bool`, `u16/i16`, `u32/i32`, `u64/i64/usize/int`, fixed arrays `T[N]`), exact byte-offset/size calculation, and compile-time `packed.size_of`, `packed.offset_of`, `packed.width_of`, `packed.is_packed`, `packed.assert_size`, and `packed.assert_offset` (zero runtime bloat, `.flowc` v1/v2 wire format unchanged). Verified via `examples/phase2/62-wave27-escape-packed.flow` (`WAVE27_OK`, GC string-field churn `gc_tag=t_499:124750`, escaping fallback `esc_sum=42`, `packed=20:4:12:4:1:0`), zero-bloat `hello` (`1,827` B == W26 `1,827` B), and `5/5` negative compile-time rejections.

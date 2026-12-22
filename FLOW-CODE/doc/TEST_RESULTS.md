@@ -11,6 +11,29 @@ Canonical log for active verification runs, conformance checks, and memory measu
 
 ## Active Verification Runs
 
+### 2026-12-22 — Wave 28: Batch B4b Complete (`#016`, `#017`, `#020`, `#023`, `#043` → `163/221 SUPPORTED`)
+
+- **Compiler & Module Loader (`compiler_fc/main.flow`):**
+  - Added header-gated `@b4b_preprocess` (trimmed line-start scan for `"mod "`, `"impl "`, `"trait "` avoiding unnecessary passes on comments/strings inside `flowc.flow`) and `@load_module_recursive_r(..., root_dir)`:
+    - `#023`: `self::`, `super::`, `parent::`, `crate::`, `root::`, chained `super::`/`parent::`, `::` → `/`, default alias = last segment or `as <alias>`, rejecting `..`, absolute, empty, and root-escaping paths.
+    - `#020`: inline `mod <name>` (nested `mod`, structs & functions inside `mod`, self-refs and dotted call/type rewrites, invalid/duplicate name rejection).
+    - `#016`: `impl <Type>` with `#Struct`/`#Enum` validation, duplicate method rejection, mangled `@Type__method`, direct `Type.method` and pipeline `v -> Type.method`.
+    - `#017`: `trait <Trait>` + `impl <Trait> for <Type>` validating trait & type existence, required methods, exact arity, `:#Self` → `:#<Type>` substitution, multi-type static dispatch.
+    - `#043`: `<val> -> matches <pattern> [-> <dst>]` in Pass 2 pipeline lowering (`_`, `true`/`false`, `"string"`, `int`, qualified `Enum.Variant`, unqualified `Variant`, `|` or-patterns) emitting existing `GetEnumTag` + `Eq` + `Or` ops.
+  - **Bugfix (from Wave 27):** changed `pk_ckind` for `packed.is_packed` / `packed.assert_*` from `2` (float) to `3` (bool). `62-wave27-escape-packed.flow` (`7,003` B) now outputs `packed=20:4:12:4:true:false`.
+- **Fixed Point & Zero-Bloat:**
+  - `python3 FLOW-CODE/scripts/gen-flowc.py` → `1,976,098` B (`226` compiler functions).
+  - 3-stage self-hosting fixed-point rebuild: `stage1 = stage2 = stage3 = 1,240,429` B (`cmp` **byte-identical**, SHA-256 `cca83f85b50f2545180bfd3de0262d84ef0f9ce17bcc9030f25ad734ead89486`); total `bin/` = **`1,625,945` B**.
+  - `FLOW-CODE/examples/phase2/63-wave28-batch4b.flow` (`7,679` B, native + `flow_debug run` VM parity): `mod=42:21:3:4`, `impl=8:32`, `trait=42:25`, `matches=true:false:true:true:true:false:true:true`, `WAVE28_OK`.
+  - `FLOW-CODE/examples/phase2/w28_modpaths/main.flow` (`4,953` B): `modpaths=50`.
+  - Zero-bloat `examples/phase1/01-hello.flow`: Wave 27 `1,827` B vs Wave 28 **`1,827` B**.
+  - Negative compile-time rejections (`8/8`, exit `1`): `missing_trait_method`, `trait_arity_mismatch`, `unknown_impl_type`, `unknown_trait`, `dup_inline_mod`, `mod_escape`, `mod_traversal`, `unknown_match_variant`.
+- **Full Regression Suite (after installing Wave 28 `flowc`):**
+  - `env -i PATH=/usr/bin:/bin sh FLOW-CODE/scripts/verify.sh` → **`12/12` PASS** (Phase 1 `11/11`, Phase 2 `62/62`, Phase 3 `out=27`, `GC 400k` `rc=0 maxrss_kb=13060`, fixed-point byte-identical `1,240,429` B, W^X `8/8 OK`, SHA256SUMS `8/8 OK`).
+  - `python3 FLOW-CODE/scripts/conformance.py` → **`FLOWCODE_CONFORMANCE=PASS`** (`74/74`, `GC_LARGE_256K=OK maxrss_kb=15596`, `WAVE28_BATCH4B=OK ex63=OK vm_parity=OK modpaths=OK neg=8/8`, `SUPPORTED_163_CONFORMANCE=OK covered=163/163`, `FEATURE_MATRIX total=221 supported=163 partial=0 deferred=58`).
+  - `python3 FLOW-CODE/scripts/fuzz_smoke.py` → **`FUZZ_SMOKE total=220 crashes=0 FUZZ_SMOKE=PASS`**.
+  - `npx --yes tsx --test src/utils/parsers.test.ts` → **`4/4` PASS**.
+
 ### 2026-12-22 — Wave 27: Phase 8 Step 8.6 Stack-Unboxed Structs & Phase 7D.1 Hosted `@packed` Layout
 
 - **Phase 8 Step 8.6 (`compiler_fc/native_x64.flow`):**
